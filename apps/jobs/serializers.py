@@ -203,7 +203,7 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
     category = serializers.StringRelatedField()
 
     primary_location = serializers.SerializerMethodField()
-    secondary_location = serializers.SerializerMethodField()
+    secondary_location = serializers.SerializerMethodField(allow_null=True)
 
     request_images = JobRequestImageSerializer(
         many=True,
@@ -223,6 +223,7 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
 
     auto_release_at = serializers.DateTimeField(
         read_only=True,
+        allow_null=True,
         help_text=(
             "UI: for AWAITING_CONFIRMATION jobs, show the customer a countdown to "
             "this time. After it, payment is released automatically and disputes "
@@ -230,6 +231,8 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
         ),
     )
     can_rate = serializers.SerializerMethodField()
+
+    dispute = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=True)
 
     class Meta:
         model = JobRequest

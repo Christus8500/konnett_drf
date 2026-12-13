@@ -339,5 +339,6 @@ SPECTACULAR_SETTINGS = {
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "apps.core.schema_hooks.withdrawal_one_of_to_any_of",
+        "apps.core.schema_hooks.file_upload_schemas",
     ],
 }
