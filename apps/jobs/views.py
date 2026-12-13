@@ -126,10 +126,10 @@ def _path_uuid(name, description):
     )
 
 
-JOB_ID = _path_uuid("pk", "Job ID.")
-DISPUTE_ID = _path_uuid("pk", "Dispute ID.")
-OFFER_ID = _path_uuid("pk", "Offer ID.")
-IMAGE_ID = _path_uuid("pk", "Image ID.")
+JOB_ID = _path_uuid("id", "Job ID.")
+DISPUTE_ID = _path_uuid("id", "Dispute ID.")
+OFFER_ID = _path_uuid("id", "Offer ID.")
+IMAGE_ID = _path_uuid("id", "Image ID.")
 PROVIDER_ID = _path_uuid("provider_id", "Provider profile ID.")
 
 JOB_NOT_FOUND = OpenApiResponse(description="Job not found.")
@@ -192,12 +192,12 @@ NOT_ALLOWED = OpenApiResponse(
         tags=["Jobs"],
         summary="Create a job (customers)",
         description=(
-            "multipart/form-data, with optional `images`. Reserves the job's points "
-            "from the customer's wallet."
+            "multipart/form-data with at least one `images` file. Reserves the "
+            "job's points from the customer's wallet."
         ),
         request=JobRequestWriteSerializer,
         responses={
-            201: JobRequestWriteSerializer,
+            201: JobRequestReadSerializer,  # CHANGED (was JobRequestWriteSerializer)
             400: OpenApiResponse(
                 description="Validation error, e.g. insufficient available points."
             ),
@@ -212,7 +212,7 @@ NOT_ALLOWED = OpenApiResponse(
         description="Adjusts the reserved points if `points_amount` changes.",
         request=JobRequestWriteSerializer,
         responses={
-            200: JobRequestWriteSerializer,
+            200: JobRequestReadSerializer,  # CHANGED (was JobRequestWriteSerializer)
             400: OpenApiResponse(
                 description=(
                     "Validation error, or the job can no longer be edited."
@@ -349,6 +349,21 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
 
         return super().get_throttles()
 
+    def _read_response(self, job, status_code):
+        # Re-fetch through get_queryset() so the prefetches the read serializer
+        # relies on are in place, and the shape matches GET /jobs/{id}/.
+        job = self.get_queryset().get(pk=job.pk)
+        data = JobRequestReadSerializer(
+            job, context=self.get_serializer_context()
+        ).data
+        return Response(data, status=status_code)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        return self._read_response(serializer.instance, status.HTTP_201_CREATED)
+
     @transaction.atomic
     def perform_create(self, serializer):
         images = serializer.validated_data.pop("images", [])
@@ -392,6 +407,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
     # ^ partial_update updates a job request instance.
     # It ensures that the job is still pending before allowing the update.
     # If the job is not pending, an error message is returned.
+    # Returns the read representation (same shape as GET /jobs/{id}/).
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         job = self.get_object()
@@ -399,11 +415,12 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
 
         old_points_amount = job.points_amount
 
-        response = super().partial_update(request, *args, **kwargs)
+        serializer = self.get_serializer(job, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)  # updates `job` in place
 
-        job.refresh_from_db(fields=["points_amount"])
-
-        if job.points_amount != old_points_amount:
+        points_changed = job.points_amount != old_points_amount
+        if points_changed:
             adjust_reserved_points(job, old_points_amount)
 
         # Notify customer of job update
@@ -415,10 +432,10 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
             "Job updated user_id=%s job_id=%s points_changed=%s",
             request.user.pk,
             job.pk,
-            job.points_amount != old_points_amount,
+            points_changed,
         )
 
-        return response
+        return self._read_response(job, status.HTTP_200_OK)
 
     # ^ destroy cancels a job request instance.
     # It ensures that the job is still pending or open before allowing the cancellation.
@@ -459,7 +476,6 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
         )
 
         return Response(status=status.HTTP_204_NO_CONTENT)
-
 
 # (Decorator is on the class: spectacular reads the post handler, not create().)
 @extend_schema(
@@ -570,26 +586,12 @@ class JobRequestImageDeleteView(JobRequestMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# NOTE: this one view serves two routes (/provider/offers/ and /jobs/<id>/offers/),
-# so the generated schema lists both. Splitting it into two classes would give
-# each route its own accurate documentation.
 @extend_schema_view(
     get=extend_schema(
         tags=["Offers"],
-        summary="List offers",
-        description=(
-            "Without a job ID (provider route): the verified provider's own offers. "
-            "With a job ID: the offers on that job, for the job's owner. Paginated."
-        ),
-        parameters=[
-            OpenApiParameter(
-                name="pk",
-                type=OpenApiTypes.UUID,
-                location=OpenApiParameter.PATH,
-                required=False,
-                description="Job ID (only on the job route).",
-            )
-        ],
+        summary="List offers on a job (job owner)",
+        description="The offers made on this job, for the job's owner. Paginated.",
+        parameters=[JOB_ID],  # _path_uuid("id", "Job ID.")
         responses={
             200: JobRequestOfferSerializer,
             401: UNAUTHORIZED,
@@ -601,75 +603,63 @@ class JobRequestImageDeleteView(JobRequestMixin, APIView):
     post=extend_schema(
         tags=["Offers"],
         summary="Make an offer on a job (verified providers)",
-        description=(
-            "Only valid on the job route. Re-offering after withdrawing reuses the "
-            "withdrawn offer."
-        ),
-        parameters=[
-            OpenApiParameter(
-                name="pk",
-                type=OpenApiTypes.UUID,
-                location=OpenApiParameter.PATH,
-                required=False,
-                description="Job ID.",
-            )
-        ],
+        description="Re-offering after withdrawing reuses the withdrawn offer.",
+        parameters=[JOB_ID],
         request=JobRequestOfferSerializer,
         responses={
             201: JobRequestOfferSerializer,
             400: OpenApiResponse(
                 description=(
-                    (
-                        "Validation error, job not accepting offers, deadline passed, "
-                        "or an offer already exists."
-                    )
-                    + STATE_ERROR_NOTE
+                    "Validation error, job not accepting offers, deadline passed, "
+                    "or an offer already exists." + STATE_ERROR_NOTE
                 )
             ),
             401: UNAUTHORIZED,
             403: NOT_ALLOWED,
             404: JOB_NOT_FOUND,
-            405: _detail("Called without a job ID."),
             429: THROTTLED,
         },
     ),
 )
 class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
+    """
+    /jobs/<id>/offers/
+
+    GET:  the job's owner (customer) lists the offers on their job.
+    POST: a verified provider makes an offer on the job.
+    """
+
     serializer_class = JobRequestOfferSerializer
     throttle_scope = "job_offers"
 
-    # get_permissions returns the appropriate permissions based on the request method and whether a specific job ID is provided in the URL.
-    # For GET requests without a job ID, only verified providers can access the endpoint.
+    # Role checks live here. Ownership ("is this YOUR job?") is checked in
+    # get_queryset via check_job_owner.
+    # If admins should also see offers on any job, use
+    # (IsCustomer | IsAdminUser)() for GET and let check_job_owner allow staff.
     def get_permissions(self):
         if self.request.method == "GET":
-            if "pk" not in self.kwargs:
-                return [IsVerifiedProvider()]
-
-            permission = IsCustomer | IsVerifiedProvider
-            return [permission()]
-
+            return [IsCustomer()]
         return [IsVerifiedProvider()]
 
-    # get_queryset returns the appropriate queryset based on the request method and whether a specific job ID is provided in the URL.
-    # For GET requests without a job ID, only verified providers can access the endpoint.
-    # For GET requests with a job ID, the authenticated customer must own the job to access the offers.
+    def get_throttles(self):
+        if self.request.method == "GET":
+            return [UserRateThrottle()]
+        return [ScopedRateThrottle()]
+
     def get_queryset(self):
+        # drf-spectacular introspects views without a real request.
         if getattr(self, "swagger_fake_view", False):
             return JobRequestOffer.objects.none()
 
-        # Provider endpoint: /provider/offers/
-        if "pk" not in self.kwargs:
-            return (
-                JobRequestOffer.objects.filter(
-                    provider=self.request.user.provider_profile,
-                )
-                .select_related("provider", "job__customer")
-                .order_by("status", "-created_at")
-            )
-
-        # Customer endpoint: /jobs/<job_id>/offers/
         job = self.get_job()
+        # Raises 403 if the requesting customer doesn't own this job.
         self.check_job_owner(job)
+
+        logger.debug(
+            "Listing offers customer_id=%s job_id=%s",
+            self.request.user.pk,
+            job.pk,
+        )
 
         return (
             JobRequestOffer.objects.filter(job=job)
@@ -677,31 +667,35 @@ class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
             .order_by("-created_at")
         )
 
-    def get_throttles(self):
-        if self.request.method == "GET":
-            return [UserRateThrottle()]
-        return [ScopedRateThrottle()]
-
     @transaction.atomic
     def create(self, request, *args, **kwargs):
-        # Provider's get request doesn't have a job_id
-        # This disables the provider from sending a post request w/o including a job_id
-        if "pk" not in self.kwargs:
-            return Response(
-                {"detail": "Offers can only be created for a specific job."},
-                status=status.HTTP_405_METHOD_NOT_ALLOWED,
-            )
-
+        # Lock the job row so concurrent offers/accepts can't race.
         job = self.get_locked_job()
-        self.ensure_job_is_pending_or_open(
-            job, "This job is no longer accepting offers."
-        )
-
-        if job.deadline is not None and job.deadline <= timezone.now():
-            raise ValidationError({"detail": "This job's deadline has passed."})
-
         provider = request.user.provider_profile
 
+        try:
+            self.ensure_job_is_pending_or_open(
+                job, "This job is no longer accepting offers."
+            )
+        except ValidationError:
+            logger.warning(
+                "Offer rejected, job not accepting offers provider_id=%s job_id=%s job_status=%s",
+                provider.pk,
+                job.pk,
+                job.status,
+            )
+            raise
+
+        if job.deadline is not None and job.deadline <= timezone.now():
+            logger.warning(
+                "Offer rejected, deadline passed provider_id=%s job_id=%s deadline=%s",
+                provider.pk,
+                job.pk,
+                job.deadline,
+            )
+            raise ValidationError({"detail": "This job's deadline has passed."})
+
+        # Lock any existing offer from this provider (one offer per provider per job).
         existing = (
             JobRequestOffer.objects.select_for_update(of=("self",))
             .filter(job=job, provider=provider)
@@ -710,23 +704,33 @@ class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
         reoffer = existing is not None and existing.status == JobOfferStatus.WITHDRAWN
 
         if existing is None:
+            # First offer from this provider on this job.
             serializer = self.get_serializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             offer = serializer.save(job=job, provider=provider)
             data = serializer.data
-        elif existing.status == JobOfferStatus.WITHDRAWN:
-            # Re-offer: reuse the withdrawn row (the unique constraint allows only one per provider).
+        elif reoffer:
+            # Re-offer: reuse the withdrawn row (the unique constraint allows
+            # only one offer per provider per job).
             existing.status = JobOfferStatus.PENDING
-            # the signal moves the job to OPEN
+            # A signal moves the job to OPEN.
             existing.save(update_fields=["status", "updated_at"])
             offer = existing
             data = self.get_serializer(existing).data
         else:
+            logger.warning(
+                "Offer rejected, already exists provider_id=%s job_id=%s offer_id=%s offer_status=%s",
+                provider.pk,
+                job.pk,
+                existing.pk,
+                existing.status,
+            )
             return Response(
                 {"detail": "You have already submitted an offer for this job."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Notify only after the transaction commits, so a rollback sends nothing.
         transaction.on_commit(
             lambda: create_job_new_offer_notification(user=job.customer.user, job=job)
         )
@@ -740,6 +744,46 @@ class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
         )
 
         return Response(data, status=status.HTTP_201_CREATED)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        tags=["Offers"],
+        summary="List my offers (provider)",
+        description="The verified provider's own offers across all jobs. Paginated.",
+        responses={
+            200: JobRequestOfferSerializer,
+            401: UNAUTHORIZED,
+            403: NOT_ALLOWED,
+            429: THROTTLED,
+        },
+    ),
+)
+class ProviderOfferListView(generics.ListAPIView):
+    """
+    /jobs/provider/offers/
+
+    GET only: a verified provider lists every offer they have made.
+    """
+
+    serializer_class = JobRequestOfferSerializer
+    permission_classes = [IsVerifiedProvider]
+    throttle_classes = [UserRateThrottle]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return JobRequestOffer.objects.none()
+
+        provider = self.request.user.provider_profile
+
+        logger.debug("Listing own offers provider_id=%s", provider.pk)
+
+        # Pending offers sort first (per the original ordering), newest first within each status.
+        return (
+            JobRequestOffer.objects.filter(provider=provider)
+            .select_related("provider", "job__customer")
+            .order_by("status", "-created_at")
+        )
 
 
 class JobOfferAcceptView(JobRequestMixin, ProviderMixin, APIView):

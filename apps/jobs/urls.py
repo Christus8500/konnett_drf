@@ -19,6 +19,7 @@ from apps.jobs.views import (
     AdminResolveDisputeView,
     JobStartView,
     JobProgressUpdateCreateView,
+    ProviderOfferListView,
     ProviderRespondDisputeView,
 )
 
@@ -41,7 +42,7 @@ urlpatterns = [
     ),
     ####  OFFERS  ####
     path("<uuid:pk>/offers/", JobOfferView.as_view(), name="job-offers"),
-    path("provider/offers/", JobOfferView.as_view(), name="provider-offers"),
+    path("provider/offers/", ProviderOfferListView.as_view(), name="provider-offers"),
     path(
         "offers/<uuid:pk>/accept/",
         JobOfferAcceptView.as_view(),

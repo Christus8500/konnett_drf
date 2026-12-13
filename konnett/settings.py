@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 from pathlib import Path
 from datetime import timedelta
 
+from apps.core.choices import UserRole
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -265,7 +267,7 @@ PASSWORD_RESET_TIMEOUT = 60 * 60 * 24
 # `PASSWORD_RESET_TIMEOUT` is global. Django's default is 3 days.
 # 24 hours is a reasonable compromise because email verification link shares the same setting.
 # Lowering it shortens verification links too.
-EMAIL_CHANGE_TIMEOUT = 60 * 60 * 24    # seconds; used by our own signed token
+EMAIL_CHANGE_TIMEOUT = 60 * 60 * 24  # seconds; used by our own signed token
 
 # Dedicated salt, so rotating SECRET_KEY doesn't change every reviewer label.
 # Generate once, keep it in your environment, and don't change it afterwards.
@@ -330,7 +332,12 @@ SPECTACULAR_SETTINGS = {
         "WithdrawalStatusEnum": "apps.core.choices.WithdrawalStatus.choices",
         "EmailOutboxStatusEnum": "apps.core.choices.EmailOutboxStatus.choices",
         "PlatformFeeSourceEnum": "apps.core.choices.PlatformFeeSource.choices",
+        "RegisterRoleEnum": [UserRole.CUSTOMER, UserRole.PROVIDER],
     },
     "REDOC_DIST": "SIDECAR",
     "SWAGGER_UI_DIST": "SIDECAR",
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "apps.core.schema_hooks.withdrawal_one_of_to_any_of",
+    ],
 }

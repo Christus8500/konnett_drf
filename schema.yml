@@ -586,8 +586,8 @@ paths:
           description: Too many requests. Try again later.
     post:
       operationId: jobs_create
-      description: multipart/form-data, with optional `images`. Reserves the job's
-        points from the customer's wallet.
+      description: multipart/form-data with at least one `images` file. Reserves the
+        job's points from the customer's wallet.
       summary: Create a job (customers)
       tags:
       - Jobs
@@ -608,7 +608,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobRequestWrite'
+                $ref: '#/components/schemas/JobRequestRead'
           description: ''
         '400':
           description: Validation error, e.g. insufficient available points.
@@ -691,7 +691,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobRequestWrite'
+                $ref: '#/components/schemas/JobRequestRead'
           description: ''
         '400':
           description: 'Validation error, or the job can no longer be edited. State
@@ -760,12 +760,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Job ID.
         required: true
       tags:
@@ -819,12 +813,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -885,12 +873,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Job ID.
         required: true
       tags:
@@ -948,12 +930,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Job ID.
         required: true
       tags:
@@ -1001,15 +977,15 @@ paths:
   /api/jobs/{id}/offers/:
     get:
       operationId: jobs_offers_list
-      description: 'Without a job ID (provider route): the verified provider''s own
-        offers. With a job ID: the offers on that job, for the job''s owner. Paginated.'
-      summary: List offers
+      description: The offers made on this job, for the job's owner. Paginated.
+      summary: List offers on a job (job owner)
       parameters:
       - in: path
         name: id
         schema:
           type: string
           format: uuid
+        description: Job ID.
         required: true
       - name: ordering
         required: false
@@ -1023,13 +999,6 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
-        description: Job ID (only on the job route).
-        required: true
       - name: search
         required: false
         in: query
@@ -1063,18 +1032,11 @@ paths:
           description: Too many requests. Try again later.
     post:
       operationId: jobs_offers_create
-      description: Only valid on the job route. Re-offering after withdrawing reuses
-        the withdrawn offer.
+      description: Re-offering after withdrawing reuses the withdrawn offer.
       summary: Make an offer on a job (verified providers)
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1119,12 +1081,6 @@ paths:
             {"detail": "You do not own this job."}).'
         '404':
           description: Job not found.
-        '405':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JobsDetailResponse'
-          description: Called without a job ID.
         '429':
           description: Too many requests. Try again later.
   /api/jobs/{id}/progress/:
@@ -1138,12 +1094,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1197,12 +1147,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1263,12 +1207,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Job ID.
         required: true
       tags:
@@ -1311,12 +1249,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1364,12 +1296,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Dispute ID.
         required: true
       tags:
@@ -1412,12 +1338,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1478,12 +1398,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Dispute ID.
         required: true
       tags:
@@ -1536,12 +1450,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Image ID.
         required: true
       tags:
@@ -1579,12 +1487,6 @@ paths:
       parameters:
       - in: path
         name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: pk
         schema:
           type: string
           format: uuid
@@ -1631,12 +1533,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Offer ID.
         required: true
       tags:
@@ -1680,12 +1576,6 @@ paths:
         schema:
           type: string
           format: uuid
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
         description: Offer ID.
         required: true
       tags:
@@ -1721,9 +1611,8 @@ paths:
   /api/jobs/provider/offers/:
     get:
       operationId: jobs_provider_offers_list
-      description: 'Without a job ID (provider route): the verified provider''s own
-        offers. With a job ID: the offers on that job, for the job''s owner. Paginated.'
-      summary: List offers
+      description: The verified provider's own offers across all jobs. Paginated.
+      summary: List my offers (provider)
       parameters:
       - name: ordering
         required: false
@@ -1737,13 +1626,6 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
-        description: Job ID (only on the job route).
-        required: true
       - name: search
         required: false
         in: query
@@ -1771,68 +1653,6 @@ paths:
                 $ref: '#/components/schemas/JobsDetailResponse'
           description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
             {"detail": "You do not own this job."}).'
-        '404':
-          description: Job not found.
-        '429':
-          description: Too many requests. Try again later.
-    post:
-      operationId: jobs_provider_offers_create
-      description: Only valid on the job route. Re-offering after withdrawing reuses
-        the withdrawn offer.
-      summary: Make an offer on a job (verified providers)
-      parameters:
-      - in: path
-        name: pk
-        schema:
-          type: string
-          format: uuid
-        description: Job ID.
-        required: true
-      tags:
-      - Offers
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/JobRequestOffer'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/JobRequestOffer'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/JobRequestOffer'
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JobRequestOffer'
-          description: ''
-        '400':
-          description: 'Validation error, job not accepting offers, deadline passed,
-            or an offer already exists. State errors (wrong job/offer status) are
-            returned as a JSON array of messages, e.g. ["This job is not open."];
-            other failures use {"detail": "..."}.'
-        '401':
-          description: Authentication credentials were not provided or are invalid.
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JobsDetailResponse'
-          description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
-            {"detail": "You do not own this job."}).'
-        '404':
-          description: Job not found.
-        '405':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JobsDetailResponse'
-          description: Called without a job ID.
         '429':
           description: Too many requests. Try again later.
   /api/konnett_points/approved_withdrawals/:
@@ -2935,7 +2755,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ServiceWrite'
+                $ref: '#/components/schemas/ServiceRead'
           description: ''
         '400':
           description: Validation error. Body maps field names to lists of error messages.
@@ -3000,7 +2820,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ServiceWrite'
+                $ref: '#/components/schemas/ServiceRead'
           description: ''
         '400':
           description: Validation error. Body maps field names to lists of error messages.
@@ -3508,16 +3328,6 @@ components:
       - paid
       - paid_on
       - withdrawal
-    AreaOnlyLocation:
-      type: object
-      properties:
-        city:
-          type: string
-        state:
-          type: string
-      required:
-      - city
-      - state
     BlankEnum:
       enum:
       - ''
@@ -3773,9 +3583,35 @@ components:
       - source
       - system_reason
     JobLocation:
-      oneOf:
-      - $ref: '#/components/schemas/Address'
-      - $ref: '#/components/schemas/AreaOnlyLocation'
+      type: object
+      description: |-
+        Schema-only shape for a job's location. Never used for input.
+
+        Staff, the job's owner and the accepted provider get every field.
+        Everyone else gets only `city` and `state`.
+      properties:
+        city:
+          type: string
+        state:
+          type: string
+        id:
+          type: string
+          format: uuid
+        address:
+          type: string
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+      required:
+      - city
+      - state
     JobOfferStatusEnum:
       enum:
       - pending
@@ -5285,7 +5121,7 @@ components:
           - type: string
             maxLength: 0
         role:
-          $ref: '#/components/schemas/RoleEnum'
+          $ref: '#/components/schemas/RegisterRoleEnum'
         password:
           type: string
           writeOnly: true
@@ -5299,6 +5135,7 @@ components:
       - id
       - last_name
       - password
+      - role
     RegisterResponse:
       type: object
       properties:
@@ -5315,14 +5152,12 @@ components:
       - message
       - refresh
       - user
-    RoleEnum:
+    RegisterRoleEnum:
       enum:
-      - konnett001
       - customer
       - provider
       type: string
       description: |-
-        * `konnett001` - Administrator
         * `customer` - Customer
         * `provider` - Provider
     ServiceRead:
@@ -5463,7 +5298,7 @@ components:
           readOnly: true
         role:
           allOf:
-          - $ref: '#/components/schemas/RoleEnum'
+          - $ref: '#/components/schemas/UserRoleEnum'
           readOnly: true
         is_staff:
           type: boolean
@@ -5501,6 +5336,16 @@ components:
       - id
       - locked_points
       - user
+    UserRoleEnum:
+      enum:
+      - konnett001
+      - customer
+      - provider
+      type: string
+      description: |-
+        * `konnett001` - Administrator
+        * `customer` - Customer
+        * `provider` - Provider
     VerificationError:
       type: object
       properties:
@@ -5578,7 +5423,7 @@ components:
       - status
       - withdrawal_reference
     WithdrawalResponse:
-      oneOf:
+      anyOf:
       - $ref: '#/components/schemas/WithdrawalRequest'
       - $ref: '#/components/schemas/AdminWithdrawalRequest'
     WithdrawalStatusEnum:

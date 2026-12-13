@@ -177,15 +177,25 @@ class ProviderDisputeResponseSerializer(serializers.ModelSerializer):
         }
 
 
-class AreaOnlyLocationSerializer(serializers.Serializer):
+class JobLocationSerializer(serializers.Serializer):
+    """
+    Schema-only shape for a job's location. Never used for input.
+
+    Staff, the job's owner and the accepted provider get every field.
+    Everyone else gets only `city` and `state`.
+    """
+
     city = serializers.CharField()
     state = serializers.CharField()
-
-JobLocationSchema = PolymorphicProxySerializer(
-    component_name="JobLocation",
-    serializers=[AddressSerializer, AreaOnlyLocationSerializer],
-    resource_type_field_name=None,
-)
+    # Present only for full-detail viewers.
+    id = serializers.UUIDField(required=False)
+    address = serializers.CharField(required=False)
+    latitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
 
 
 class JobRequestReadSerializer(serializers.ModelSerializer):
@@ -341,11 +351,11 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
         # Everyone else: area only. No street, no coordinates, no address id.
         return {"city": address.city, "state": address.state}
 
-    @extend_schema_field(JobLocationSchema)
+    @extend_schema_field(JobLocationSerializer)
     def get_primary_location(self, job):
         return self._serialize_location(job, job.primary_location)
 
-    @extend_schema_field(JobLocationSchema)
+    @extend_schema_field(JobLocationSerializer)
     def get_secondary_location(self, job):
         return self._serialize_location(job, job.secondary_location)
 

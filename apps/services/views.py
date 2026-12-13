@@ -44,6 +44,15 @@ CATEGORY_IN_USE = OpenApiResponse(
 )
 SERVICE_NOT_FOUND = OpenApiResponse(description="Service not found.")
 
+
+class ServiceReadResponseMixin:
+    def read_response(self, service, status_code):
+        data = ServiceReadSerializer(
+            service, context=self.get_serializer_context()
+        ).data
+        return Response(data, status=status_code)
+
+
 # Create your views here.
 
 
@@ -196,14 +205,14 @@ class CategoryViewSet(viewsets.ModelViewSet):
         summary="Create a service (verified providers)",
         request=ServiceWriteSerializer,
         responses={
-            201: ServiceWriteSerializer,
+            201: ServiceReadSerializer,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
         },
     ),
 )
-class ListCreateServiceView(generics.ListCreateAPIView):
+class ListCreateServiceView(ServiceReadResponseMixin, generics.ListCreateAPIView):
     queryset = Service.objects.select_related("provider", "category")
     filter_backends = [
         DjangoFilterBackend,
@@ -223,6 +232,12 @@ class ListCreateServiceView(generics.ListCreateAPIView):
         if self.request.method == "GET":
             return [AllowAny()]
         return [IsVerifiedProvider()]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        return self.read_response(serializer.instance, status.HTTP_201_CREATED)
 
     def perform_create(self, serializer):
         provider = self.request.user.provider_profile
@@ -282,7 +297,7 @@ class ListCreateServiceView(generics.ListCreateAPIView):
         summary="Update a service (owner)",
         request=ServiceWriteSerializer,
         responses={
-            200: ServiceWriteSerializer,
+            200: ServiceReadSerializer,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -300,7 +315,9 @@ class ListCreateServiceView(generics.ListCreateAPIView):
         },
     ),
 )
-class RetrieveUpdateDeleteServiceView(generics.RetrieveUpdateDestroyAPIView):
+class RetrieveUpdateDeleteServiceView(
+    ServiceReadResponseMixin, generics.RetrieveUpdateDestroyAPIView
+):
     queryset = Service.objects.select_related("provider", "provider__user", "category")
     http_method_names = ["get", "patch", "delete"]
 
@@ -313,6 +330,15 @@ class RetrieveUpdateDeleteServiceView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method == "GET":
             return [AllowAny()]
         return [IsProviderOwner()]
+
+    # PATCH reaches here via partial_update(), which calls update(partial=True).
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return self.read_response(serializer.instance, status.HTTP_200_OK)
 
     def perform_update(self, serializer):
         super().perform_update(serializer)
@@ -339,7 +365,7 @@ class RetrieveUpdateDeleteServiceView(generics.RetrieveUpdateDestroyAPIView):
     summary="List my services",
     description="Returns the authenticated provider's services, paginated. Cached per page.",
     responses={
-        200: ServiceReadSerializer,   # spectacular adds the pagination wrapper
+        200: ServiceReadSerializer,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
         429: THROTTLED,
