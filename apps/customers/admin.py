@@ -6,4 +6,4 @@ from apps.customers.models import *
 class CustomerProfileAdmin(admin.ModelAdmin):
     list_display = ("id", "full_name")
     search_fields = ("user__email", "full_name")
-    readonly_fields = ("user", "address", "city", "state", "profile_image")
+    readonly_fields = ("user", "address", "profile_image")

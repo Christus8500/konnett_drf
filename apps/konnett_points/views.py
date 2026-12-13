@@ -20,7 +20,7 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.throttling import BaseThrottle, UserRateThrottle, ScopedRateThrottle
 from rest_framework.decorators import action
 
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from drf_spectacular.utils import OpenApiResponse, PolymorphicProxySerializer, extend_schema, extend_schema_view
 
 from apps.core.utils import (
     generate_reference,
@@ -33,7 +33,13 @@ from apps.core.utils import (
     VALIDATION_ERROR,
 )
 from apps.core.constants import WITHDRAWAL_REFERENCE_PREFIX
-from apps.core.choices import PlatformFeeSource, UserRole, PaymentStatus, TransactionType, WithdrawalStatus
+from apps.core.choices import (
+    PlatformFeeSource,
+    UserRole,
+    PaymentStatus,
+    TransactionType,
+    WithdrawalStatus,
+)
 from apps.core.permissions import IsCustomer, IsVerifiedProvider
 
 from apps.accounts.bank_details import bank_cooldown_ends_at
@@ -97,9 +103,24 @@ def _client_ip(request):
     # Honours REST_FRAMEWORK["NUM_PROXIES"]; set it to 1 behind Railway's proxy.
     return BaseThrottle().get_ident(request)
 
-def _detail_response(description):
-    return OpenApiResponse(response=PointsDetailResponseSerializer, description=description)
 
+def _detail_response(description):
+    return OpenApiResponse(
+        response=PointsDetailResponseSerializer, description=description
+    )
+
+WithdrawalResponse = PolymorphicProxySerializer(
+    component_name="WithdrawalResponse",
+    serializers=[WithdrawalRequestSerializer, AdminWithdrawalRequestSerializer],
+    resource_type_field_name=None,
+)
+
+WithdrawalListResponse = PolymorphicProxySerializer(
+    component_name="WithdrawalResponse",
+    serializers=[WithdrawalRequestSerializer, AdminWithdrawalRequestSerializer],
+    resource_type_field_name=None,
+    many=True,
+)
 
 INVALID_PAGE = OpenApiResponse(description="Invalid page.")
 WITHDRAWAL_NOT_FOUND = OpenApiResponse(description="Withdrawal request not found.")
@@ -304,8 +325,7 @@ class PointPurchaseVerificationView(APIView):
 
         data = request.data
         payment_reference = data.get("txRef")
-        payment_status = PROVIDER_STATUS_MAP.get(
-            str(data.get("status", "")).lower())
+        payment_status = PROVIDER_STATUS_MAP.get(str(data.get("status", "")).lower())
         payment_amount = data.get("amount")
 
         # %r below: values from the payload are logged escaped, so they can't forge log lines.
@@ -344,7 +364,8 @@ class PointPurchaseVerificationView(APIView):
         )
         if purchase is None:
             logger.warning(
-                "Payment webhook for unknown purchase reference=%.100r", payment_reference
+                "Payment webhook for unknown purchase reference=%.100r",
+                payment_reference,
             )
             return Response(
                 {"detail": "Point purchase not found."},
@@ -498,7 +519,7 @@ def visible_withdrawals(user):
     return WithdrawalRequest.objects.none()
 
 
-# WithdrawalRequestListCreateView handles the creation and listing of withdrawal requests for providers.
+# WithdrawalRequestListCreateView handles the creation and listing of withdrawal requests for providers and customers.
 class WithdrawalRequestListCreateView(
     CachedListMixin,
     mixins.CreateModelMixin,
@@ -513,7 +534,7 @@ class WithdrawalRequestListCreateView(
 
     def get_permissions(self):
         if self.request.method == "POST":
-            return [IsVerifiedProvider() | IsCustomer()]
+            return [(IsVerifiedProvider | IsCustomer)()]
         return [IsAuthenticated()]
 
     def get_throttles(self):
@@ -542,6 +563,7 @@ class WithdrawalRequestListCreateView(
 
     @extend_schema(
         tags=["Withdrawals"],
+        operation_id="konnett_points_withdrawals_list",
         summary="List withdrawal requests",
         description=(
             "Customers and providers see their own requests (account number masked). "
@@ -549,7 +571,7 @@ class WithdrawalRequestListCreateView(
             "(`AdminWithdrawalRequest` shape). Paginated and cached."
         ),
         responses={
-            200: WithdrawalRequestSerializer,
+            200: WithdrawalListResponse,
             401: UNAUTHORIZED,
             404: INVALID_PAGE,
             429: THROTTLED,
@@ -565,12 +587,16 @@ class WithdrawalRequestListCreateView(
         request=WithdrawalRequestSerializer,
         responses={
             201: WithdrawalRequestSerializer,
-            400: OpenApiResponse(description=(
-                "Validation error: below minimum points, missing/invalid bank details, "
-                "bank details changed within the cooldown window, a request already "
-                "pending, or insufficient available points."
-            )),
-            401: UNAUTHORIZED, 403: FORBIDDEN, 429: THROTTLED,
+            400: OpenApiResponse(
+                description=(
+                    "Validation error: below minimum points, missing/invalid bank details, "
+                    "bank details changed within the cooldown window, a request already "
+                    "pending, or insufficient available points."
+                )
+            ),
+            401: UNAUTHORIZED,
+            403: FORBIDDEN,
+            429: THROTTLED,
         },
     )
     def post(self, request, *args, **kwargs):
@@ -605,20 +631,22 @@ class WithdrawalRequestListCreateView(
         if ends_at is not None:
             logger.warning(
                 "Withdrawal blocked by bank-change cooldown user_id=%s ends_at=%s",
-                user.pk, ends_at.isoformat(),
+                user.pk,
+                ends_at.isoformat(),
             )
             raise ValidationError(
-                {"bank_details": (
-                    "You changed your bank details recently. Withdrawals are available "
-                    f"again after {ends_at:%d %b %Y, %H:%M} UTC."
-                )},
+                {
+                    "bank_details": (
+                        "You changed your bank details recently. Withdrawals are available "
+                        f"again after {ends_at:%d %b %Y, %H:%M} UTC."
+                    )
+                },
                 code="bank_cooldown",
             )
 
         # Locking the wallet also serialises this user's requests, so the
         # pending check below can't race.
-        wallet = get_object_or_404(
-            PointWallet.objects.select_for_update(), user=user)
+        wallet = get_object_or_404(PointWallet.objects.select_for_update(), user=user)
 
         # Matches the one_pending_withdrawal_per_user constraint. Remove this
         # check if you dropped that constraint.
@@ -637,8 +665,7 @@ class WithdrawalRequestListCreateView(
         # Snapshot the bank details: later edits to the User can't redirect this payout
         withdrawal = serializer.save(
             user=user,
-            withdrawal_reference=generate_reference(
-                WITHDRAWAL_REFERENCE_PREFIX),
+            withdrawal_reference=generate_reference(WITHDRAWAL_REFERENCE_PREFIX),
             **bank_details,
         )
 
@@ -670,8 +697,6 @@ class WithdrawalRequestListCreateView(
         )
 
 
-# WithdrawalRequestRetrieveView retrieves a specific withdrawal request based on the user ID.
-# Admins can retrieve any withdrawal request, while providers can only retrieve their own requests.
 class WithdrawalRequestRetrieveView(
     mixins.RetrieveModelMixin,
     generics.GenericAPIView,
@@ -698,7 +723,7 @@ class WithdrawalRequestRetrieveView(
             "Staff can retrieve any request, with full bank details."
         ),
         responses={
-            200: WithdrawalRequestSerializer,
+            200: WithdrawalResponse,
             401: UNAUTHORIZED,
             404: WITHDRAWAL_NOT_FOUND,
         },
@@ -781,8 +806,7 @@ class WithdrawalApproveView(generics.UpdateAPIView):
         withdrawal.processed_by = request.user
         withdrawal.processed_at = timezone.now()
         withdrawal.save(
-            update_fields=["status", "processed_by",
-                           "processed_at", "updated_at"]
+            update_fields=["status", "processed_by", "processed_at", "updated_at"]
         )
 
         # Explicit now, instead of a post_save signal. The OneToOne guards against duplicates.
@@ -910,7 +934,11 @@ class WithdrawalRejectView(generics.UpdateAPIView):
         tags=["Withdrawals (admin)"],
         summary="List approved withdrawals awaiting payout",
         description="Approved withdrawals not yet marked as paid, oldest first. Paginated.",
-        responses={200: ApprovedWithdrawalRequestSerializer, 401: UNAUTHORIZED, 403: FORBIDDEN},
+        responses={
+            200: ApprovedWithdrawalRequestSerializer,
+            401: UNAUTHORIZED,
+            403: FORBIDDEN,
+        },
     ),
     retrieve=extend_schema(
         tags=["Withdrawals (admin)"],
@@ -920,7 +948,9 @@ class WithdrawalRejectView(generics.UpdateAPIView):
             200: ApprovedWithdrawalRequestSerializer,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
-            404: OpenApiResponse(description="Approved withdrawal not found (or already paid)."),
+            404: OpenApiResponse(
+                description="Approved withdrawal not found (or already paid)."
+            ),
         },
     ),
 )
@@ -935,18 +965,18 @@ class ApprovedWithdrawalRequestViewset(viewsets.ReadOnlyModelViewSet):
 
 
 @extend_schema(
-        tags=["Withdrawals (admin)"],
-        summary="Mark an approved withdrawal as paid",
-        description="No request body. Sets the paid flag and timestamp and emails the user.",
-        request=None,
-        responses={
-            200: ApprovedWithdrawalRequestSerializer,
-            400: _detail_response("Already paid, or the withdrawal is not approved."),
-            401: UNAUTHORIZED,
-            403: FORBIDDEN,
-            404: OpenApiResponse(description="Approved withdrawal not found."),
-        },
-    )
+    tags=["Withdrawals (admin)"],
+    summary="Mark an approved withdrawal as paid",
+    description="No request body. Sets the paid flag and timestamp and emails the user.",
+    request=None,
+    responses={
+        200: ApprovedWithdrawalRequestSerializer,
+        400: _detail_response("Already paid, or the withdrawal is not approved."),
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        404: OpenApiResponse(description="Approved withdrawal not found."),
+    },
+)
 class ApprovedWithdrawalRequestPaidView(generics.UpdateAPIView):
     queryset = ApprovedWithdrawalRequest.objects.all()
     serializer_class = ApprovedWithdrawalRequestSerializer

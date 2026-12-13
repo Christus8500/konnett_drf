@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "silk",
     # API documentation
     "drf_spectacular",
+    "drf_spectacular_sidecar",
     # APPS
     "apps.core.apps.CoreConfig",
     "apps.accounts.apps.AccountsConfig",
@@ -320,4 +321,16 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     # OTHER SETTINGS
+    "ENUM_NAME_OVERRIDES": {
+        "ProviderVerificationStatusEnum": "apps.core.choices.ProviderVerificationStatus.choices",
+        "JobRequestStatusEnum": "apps.core.choices.JobRequestStatus.choices",
+        "JobOfferStatusEnum": "apps.core.choices.JobOfferStatus.choices",
+        "DisputeSourceEnum": "apps.core.choices.DisputeSource.choices",
+        "PaymentStatusEnum": "apps.core.choices.PaymentStatus.choices",
+        "WithdrawalStatusEnum": "apps.core.choices.WithdrawalStatus.choices",
+        "EmailOutboxStatusEnum": "apps.core.choices.EmailOutboxStatus.choices",
+        "PlatformFeeSourceEnum": "apps.core.choices.PlatformFeeSource.choices",
+    },
+    "REDOC_DIST": "SIDECAR",
+    "SWAGGER_UI_DIST": "SIDECAR",
 }

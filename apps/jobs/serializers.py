@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from rest_framework import serializers
 
-from drf_spectacular.utils import extend_schema_field
+from drf_spectacular.utils import extend_schema_field, PolymorphicProxySerializer
 
 from apps.core.constants import MAX_JOB_REQUEST_IMAGES, MINIMUM_JOB_POINTS
 from apps.core.validators import validate_image
@@ -42,9 +42,7 @@ class JobRequestImageSerializer(serializers.ModelSerializer):
 
 class JobRatingSerializer(serializers.Serializer):
     rating = serializers.IntegerField(min_value=1, max_value=5)
-    comment = serializers.CharField(
-        required=False, allow_blank=True, max_length=1000
-    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
 
 
 class JobConfirmCompletionSerializer(serializers.Serializer):
@@ -53,9 +51,7 @@ class JobConfirmCompletionSerializer(serializers.Serializer):
     rating = serializers.IntegerField(
         min_value=1, max_value=5, required=False, allow_null=True
     )
-    comment = serializers.CharField(
-        required=False, allow_blank=True, max_length=1000
-    )
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
 
     def validate(self, attrs):
         if attrs.get("comment") and attrs.get("rating") is None:
@@ -75,7 +71,7 @@ class ProviderRatingSerializer(serializers.ModelSerializer):
         fields = ["id", "rating", "comment", "reviewer", "created_at"]
         read_only_fields = fields
 
-    def get_reviewer(self, obj):
+    def get_reviewer(self, obj) -> str:
         raw = f"{settings.REVIEWER_LABEL_SALT}:{obj.customer_id}:{obj.provider_id}"
         return f"user{hashlib.sha256(raw.encode()).hexdigest()[:4]}..."
 
@@ -181,6 +177,17 @@ class ProviderDisputeResponseSerializer(serializers.ModelSerializer):
         }
 
 
+class AreaOnlyLocationSerializer(serializers.Serializer):
+    city = serializers.CharField()
+    state = serializers.CharField()
+
+JobLocationSchema = PolymorphicProxySerializer(
+    component_name="JobLocation",
+    serializers=[AddressSerializer, AreaOnlyLocationSerializer],
+    resource_type_field_name=None,
+)
+
+
 class JobRequestReadSerializer(serializers.ModelSerializer):
     customer = serializers.SerializerMethodField()
     category = serializers.StringRelatedField()
@@ -197,12 +204,6 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
     completion_images = JobCompletionImageReadSerializer(
         many=True,
         source="job_completion_images",
-        read_only=True,
-    )
-
-    offers = JobRequestOfferSerializer(
-        source="job_offers",
-        many=True,
         read_only=True,
     )
 
@@ -254,11 +255,12 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    def get_customer(self, job):
+    def get_customer(self, job) -> str:
         if self._can_see_full_details(job):
             return job.customer.full_name
         return job.customer.user.first_name or "Customer"
 
+    @extend_schema_field(JobRequestOfferSerializer(many=True))
     def get_offers(self, job):
         user = self.context["request"].user
 
@@ -272,6 +274,7 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
 
         return JobRequestOfferSerializer(offers, many=True, context=self.context).data
 
+    @extend_schema_field(JobProgressUpdateSerializer(many=True))
     def get_progress_updates(self, job):
         # Same audience as the full address: owner, accepted provider, admin.
         if not self._can_see_full_details(job):
@@ -338,9 +341,11 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
         # Everyone else: area only. No street, no coordinates, no address id.
         return {"city": address.city, "state": address.state}
 
+    @extend_schema_field(JobLocationSchema)
     def get_primary_location(self, job):
         return self._serialize_location(job, job.primary_location)
 
+    @extend_schema_field(JobLocationSchema)
     def get_secondary_location(self, job):
         return self._serialize_location(job, job.secondary_location)
 
@@ -484,33 +489,53 @@ class AdminJobDisputeSerializer(serializers.ModelSerializer):
     class Meta:
         model = JobDispute
         fields = [
-            "id", "job", "customer", "source",
-            "customer_reason", "system_reason",
-            "provider_response", "provider_responded_at",
-            "job_started_at", "job_deadline", "accepted_at",
-            "progress_updates", "completion_images",
-            "admin_note", "decision", "provider_percentage",
+            "id",
+            "job",
+            "customer",
+            "source",
+            "customer_reason",
+            "system_reason",
+            "provider_response",
+            "provider_responded_at",
+            "job_started_at",
+            "job_deadline",
+            "accepted_at",
+            "progress_updates",
+            "completion_images",
+            "admin_note",
+            "decision",
+            "provider_percentage",
             "resolved_at",
         ]
         read_only_fields = [
-            "id", "customer_reason", "system_reason", "source",
-            "provider_response", "provider_responded_at", "resolved_at",
+            "id",
+            "customer_reason",
+            "system_reason",
+            "source",
+            "provider_response",
+            "provider_responded_at",
+            "resolved_at",
         ]
 
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
     def get_accepted_at(self, dispute):
         offer = dispute.job.job_offers.filter(status=JobOfferStatus.ACCEPTED).first()
         return offer.updated_at if offer else None
 
+    @extend_schema_field(JobProgressUpdateSerializer(many=True))
     def get_progress_updates(self, dispute):
         return JobProgressUpdateSerializer(
             dispute.job.job_progress_updates.all(),
-            many=True, context=self.context,
+            many=True,
+            context=self.context,
         ).data
 
+    @extend_schema_field(JobCompletionImageReadSerializer(many=True))
     def get_completion_images(self, dispute):
         return JobCompletionImageReadSerializer(
             dispute.job.job_completion_images.all(),
-            many=True, context=self.context,
+            many=True,
+            context=self.context,
         ).data
 
     def validate(self, attrs):
