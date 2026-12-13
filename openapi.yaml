@@ -77,6 +77,21 @@ paths:
             taken (`{"error": "Email already exists."}`).'
         '429':
           description: Too many requests. Try again later.
+  /api/accounts/email-verification/resend:
+    post:
+      operationId: accounts_email_verification_resend_create
+      tags:
+      - accounts
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResendEmailVerification'
+          description: ''
   /api/accounts/login/:
     post:
       operationId: accounts_login_create
@@ -5138,6 +5153,13 @@ components:
       description: |-
         * `customer` - Customer
         * `provider` - Provider
+    ResendEmailVerification:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
     ServiceRead:
       type: object
       properties:

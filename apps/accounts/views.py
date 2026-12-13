@@ -1,10 +1,12 @@
 import hashlib
 import logging
 import time
+from uuid import uuid4
 
 from django.conf import settings
 from django.db import transaction, IntegrityError
 from django.contrib.auth.tokens import default_token_generator
+from django.utils import timezone
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -41,6 +43,7 @@ from apps.accounts.serializers import (
     RegisterResponseSerializer,
     RegisterSerializer,
     LoginSerializer,
+    ResendEmailVerificationSerializer,
     UserSerializer,
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
@@ -214,6 +217,41 @@ class RegisterView(generics.CreateAPIView):
                 "access": str(refresh.access_token),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class ResendEmailVerification(APIView):
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['post']
+
+    @extend_schema(
+        request=None,
+        responses={200: ResendEmailVerificationSerializer},
+    )
+    def post(self, request):
+        user = request.user
+
+        email, _ = queue_email(
+            idempotency_key=f"account-verification:{user.pk}:{uuid4()}",
+            recipient=user.email,
+            email_type="account_verification",
+            payload={"user_pk": str(user.pk)},
+        )
+
+        transaction.on_commit(
+            lambda email_id=email.pk: process_email_outbox.delay(email_id),
+            robust=True,
+        )
+
+        logger.info(
+            "Email verification mail queued for user_id=%s verification_outbox_id=%s",
+            user.pk,
+            email.pk,
+        )
+
+        return Response(
+            {"message": "Email verification link successfully sent."},
+            status=status.HTTP_200_OK,
         )
 
 

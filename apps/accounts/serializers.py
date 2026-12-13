@@ -358,7 +358,6 @@ class EmailChangeConfirmSerializer(serializers.Serializer):
 
 # ---------- Response serializers (documentation only) ----------
 # These exist purely so drf-spectacular can describe response bodies.
-# Consider moving them to apps/accounts/serializers.py.
 class MessageResponseSerializer(serializers.Serializer):
     message = serializers.CharField()
 
@@ -372,3 +371,7 @@ class RegisterResponseSerializer(serializers.Serializer):
     user = UserSerializer()
     refresh = serializers.CharField()
     access = serializers.CharField()
+
+
+class ResendEmailVerificationSerializer(serializers.Serializer):
+    message = serializers.CharField()
