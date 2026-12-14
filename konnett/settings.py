@@ -36,7 +36,7 @@ DEBUG = True
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "").split(",")
 
 BACKEND_URL = os.getenv("BACKEND_URL")
-FRONTEND_URL = os.getenv("FRONTEND_URL")
+EMAIL_LINK_BASE_URL = os.getenv("EMAIL_LINK_BASE_URL")
 
 
 # Application definition

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Konnett</title>
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #ffffff; --ink: #16231f; --muted: #5b6b66;
+    --line: #d9e1de; --brand: #0f6b4f; --brand-ink: #ffffff;
+    --ok: #0f6b4f; --err: #b3261e; --focus: #1b6ef3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1513; --card: #16201d; --ink: #e8f0ed; --muted: #9db0aa;
+      --line: #2a3a35; --brand: #3fb98c; --brand-ink: #06231a;
+      --ok: #3fb98c; --err: #ff8a80; --focus: #7aa7ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  main {
+    width: 100%; max-width: 420px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px;
+  }
+  .brand { font-weight: 700; font-size: 1.1rem; color: var(--brand); margin: 0 0 18px; }
+  h1 { font-size: 1.35rem; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 0 0 14px; color: var(--muted); }
+  .status-ok h1 { color: var(--ok); }
+  .status-err h1 { color: var(--err); }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 14px 0 6px; }
+  input {
+    width: 100%; padding: 11px 12px; font: inherit; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  }
+  input:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 3px solid var(--focus); outline-offset: 2px;
+  }
+  .field-error { color: var(--err); font-size: .85rem; margin-top: 4px; }
+  button, .btn {
+    display: inline-block; width: 100%; margin-top: 18px; padding: 12px 16px;
+    font: inherit; font-weight: 600; text-align: center; text-decoration: none;
+    color: var(--brand-ink); background: var(--brand); border: 0; border-radius: 8px; cursor: pointer;
+  }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .hint { font-size: .85rem; margin-top: 16px; }
+  .spinner {
+    width: 22px; height: 22px; border-radius: 50%; margin: 6px 0 14px;
+    border: 3px solid var(--line); border-top-color: var(--brand);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+
+<script>
+/* ---------- Configuration ----------
+   Serve this page from the same domain as your API (recommended, see setup notes)
+   and leave API_BASE empty. If you host it elsewhere, set it to your API origin,
+   e.g. "https://api.konnett.com", and allow this page's origin in CORS. */
+const API_BASE = "";
+
+/* Links are built by the backend like:
+   /landing/verify-email?uid=XXX&token=YYY
+   /landing/reset-password?uid=XXX&token=YYY
+   /landing/confirm-email-change?token=YYY
+   The action is read from the last path segment (or from ?action=). */
+
+const app = document.getElementById("app");
+const params = new URLSearchParams(location.search);
+const action = params.get("action") || location.pathname.replace(/\/+$/, "").split("/").pop();
+const uid = params.get("uid") || "";
+const token = params.get("token") || "";
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function view(kind, title, body, extra) {
+  app.innerHTML =
+    '<p class="brand">Konnett</p>' +
+    '<div class="' + (kind ? "status-" + kind : "") + '">' +
+    "<h1>" + esc(title) + "</h1>" + (body ? "<p>" + esc(body) + "</p>" : "") + "</div>" +
+    (extra || "") +
+    '<p class="hint">You can close this page and return to the Konnett app.</p>';
+}
+
+function loading(title) {
+  app.innerHTML = '<p class="brand">Konnett</p><div class="spinner" role="status" aria-label="Loading"></div><h1>' + esc(title) + "</h1>";
+}
+
+/* The API returns errors as a field map, an array of strings, {detail} or {error}. */
+async function readError(res) {
+  if (res.status === 429) return { message: "Too many attempts. Wait a minute and try again.", fields: {} };
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (Array.isArray(data)) return { message: data.join(" "), fields: {} };
+  if (data && typeof data === "object") {
+    if (data.error) return { message: String(data.error), fields: {} };
+    if (data.detail) return { message: String(data.detail), fields: {} };
+    const fields = {};
+    for (const k in data) fields[k] = Array.isArray(data[k]) ? data[k].join(" ") : String(data[k]);
+    return { message: "", fields };
+  }
+  return { message: "Something went wrong. Please try again.", fields: {} };
+}
+
+function firstFieldMessage(fields) {
+  const v = Object.values(fields);
+  return v.length ? v[0] : "";
+}
+
+async function verifyEmail() {
+  if (!uid || !token) return view("err", "This link is incomplete", "Open the link from your email again.");
+  loading("Verifying your email…");
+  try {
+    const res = await fetch(API_BASE + "/api/accounts/verify-email/?uid=" + encodeURIComponent(uid) + "&token=" + encodeURIComponent(token));
+    if (res.ok) return view("ok", "Email verified", "Your email address is confirmed. Open the Konnett app to continue.");
+    const e = await readError(res);
+    view("err", "We couldn't verify your email", e.message || firstFieldMessage(e.fields) || "The link may have expired. Request a new one in the app.");
+  } catch (err) {
+    view("err", "Connection problem", "Check your internet connection and reload this page.");
+  }
+}
+
+async function confirmEmailChange() {
+  if (!token) return view("err", "This link is incomplete", "Open the link from your email again.");
+  loading("Confirming your new email…");
+  try {
+    const res = await fetch(API_BASE + "/api/accounts/email-change/confirm/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+    if (res.ok) return view("ok", "Email changed", "Your new email address is now active. Open the Konnett app and sign in again if asked.");
+    const e = await readError(res);
+    view("err", "We couldn't change your email", e.message || firstFieldMessage(e.fields) || "The link may have expired. Start the change again in the app.");
+  } catch (err) {
+    view("err", "Connection problem", "Check your internet connection and reload this page.");
+  }
+}
+
+function resetPasswordForm() {
+  if (!uid || !token) return view("err", "This link is incomplete", "Open the link from your email again.");
+  app.innerHTML =
+    '<p class="brand">Konnett</p><h1>Set a new password</h1><p>Choose a password you haven\'t used before.</p>' +
+    '<form id="f" novalidate>' +
+    '<label for="np">New password</label><input id="np" type="password" autocomplete="new-password" required>' +
+    '<div class="field-error" id="e-new_password"></div>' +
+    '<label for="cp">Confirm new password</label><input id="cp" type="password" autocomplete="new-password" required>' +
+    '<div class="field-error" id="e-confirm_password"></div>' +
+    '<div class="field-error" id="e-general" role="alert"></div>' +
+    '<button type="submit" id="go">Save password</button></form>';
+
+  const form = document.getElementById("f");
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    ["new_password", "confirm_password", "general"].forEach(k => document.getElementById("e-" + k).textContent = "");
+    const np = document.getElementById("np").value;
+    const cp = document.getElementById("cp").value;
+    if (!np) return (document.getElementById("e-new_password").textContent = "Enter a new password.");
+    if (np !== cp) return (document.getElementById("e-confirm_password").textContent = "The passwords don't match.");
+    const btn = document.getElementById("go");
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      const res = await fetch(API_BASE + "/api/accounts/password-reset/confirm/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uid, token, new_password: np, confirm_password: cp })
+      });
+      if (res.ok) return view("ok", "Password updated", "Open the Konnett app and sign in with your new password.");
+      const e = await readError(res);
+      let shown = false;
+      for (const k in e.fields) {
+        const el = document.getElementById("e-" + k);
+        if (el) { el.textContent = e.fields[k]; shown = true; }
+      }
+      if (!shown) document.getElementById("e-general").textContent = e.message || firstFieldMessage(e.fields) || "The link may have expired. Request a new reset link in the app.";
+    } catch (err) {
+      document.getElementById("e-general").textContent = "Connection problem. Check your internet and try again.";
+    }
+    btn.disabled = false; btn.textContent = "Save password";
+  });
+}
+
+switch (action) {
+  case "verify-email": verifyEmail(); break;
+  case "confirm-email-change": confirmEmailChange(); break;
+  case "reset-password": resetPasswordForm(); break;
+  default: view("", "Konnett", "Open the link from your email to continue.");
+}
+</script>
+</body>
+</html>

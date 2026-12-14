@@ -78,7 +78,6 @@ celery -A myproject beat -l info
 - All the above calls are plain JSON `POST`s. Reset and confirm endpoints need no auth header. `/password-reset/me/` and `/email-change/` do.
 - Tell users in the UI that links expire after 24 hours.
 - Frontend route names must match the paths used in the email links: `/reset-password` and `/confirm-email-change`. If you rename them, change `send_password_reset_email` and `send_email_change_confirmation` too.
-- Set `FRONTEND_URL` correctly per environment (dev, staging, production), or the email links will point to the wrong place.
 
 
 

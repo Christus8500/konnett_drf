@@ -17,7 +17,7 @@ def send_account_verification_email(user):
     token = default_token_generator.make_token(user)
 
     verification_url = (
-        f"{settings.BACKEND_URL}/api/accounts/verify-email/?uid={uid}&token={token}"
+        f"{settings.EMAIL_LINK_BASE_URL}/landing/verify-email?uid={uid}&token={token}"
     )
 
     raw_first_name = user.first_name or "there"
@@ -72,7 +72,9 @@ def send_password_reset_email(user):
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = password_reset_token_generator.make_token(user)
 
-    reset_url = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
+    reset_url = (
+        f"{settings.EMAIL_LINK_BASE_URL}/landing/reset-password?uid={uid}&token={token}"
+    )
 
     raw_first_name = user.first_name or "there"
     safe_first_name = escape(raw_first_name)
@@ -127,7 +129,7 @@ def send_password_reset_email(user):
 
 def send_email_change_confirmation(user, new_email):
     token = make_email_change_token(user, new_email)
-    url = f"{settings.FRONTEND_URL}/confirm-email-change?token={token}"
+    url = f"{settings.EMAIL_LINK_BASE_URL}/landing/confirm-email-change?token={token}"
     send_email(
         subject="Confirm your new Konnett email",
         to=new_email,

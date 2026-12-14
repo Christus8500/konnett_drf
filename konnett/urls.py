@@ -19,6 +19,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.views.generic import TemplateView
 
 # ! SIMPLEJWT
 from rest_framework_simplejwt.views import (
@@ -52,6 +53,12 @@ urlpatterns = [
     # Optional UI for the API schema:
     path('api/schema/swagger-ui/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/schema/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+]
+
+landing = TemplateView.as_view(template_name="konnett-links.html")
+urlpatterns += [
+    path("landing/<str:action>", landing),
+    path("landing/<str:action>/", landing),
 ]
 
 if settings.DEBUG:
