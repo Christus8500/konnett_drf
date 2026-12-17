@@ -219,8 +219,8 @@ def create_dispute_partial_customer_notification(user, job, percentage):
         subject=f"Dispute resolved for {job.title}",
         body=(
             f"Hi {user.first_name},\n\n"
-            f"The dispute on '{job.title}' was resolved. The provider was paid for "
-            f"{percentage}% of the job and the remaining points were refunded to "
+            f"The dispute on '{job.title}' was resolved. The provider was paid "
+            f"{percentage}% of the job points and the remaining points were refunded to "
             "your available balance.\n\n"
             "Thanks."
         ),
@@ -233,8 +233,8 @@ def create_dispute_partial_provider_notification(user, job, percentage):
         subject=f"Dispute resolved for {job.title}",
         body=(
             f"Hi {user.first_name},\n\n"
-            f"The dispute on '{job.title}' was resolved. You were paid for "
-            f"{percentage}% of the job (minus the platform fee).\n\n"
+            f"The dispute on '{job.title}' was resolved. You were paid "
+            f"{percentage}% of the job points (minus the platform fee).\n\n"
             "Thanks."
         ),
     )
@@ -282,7 +282,7 @@ def create_dispute_opened_admin_notification(user, job):
         subject=f"New Dispute: {job.title}",
         body=(
             f"Hi {user.first_name},\n\n"
-            f"A customer has opened a dispute for the job '{job.title}'.\n\n"
+            f"A dispute was opened for the job '{job.title}'.\n\n"
             "Please review the dispute in the admin panel.\n\n"
             "Thanks."
         ),

@@ -12,7 +12,7 @@ from apps.core.constants import MAX_JOB_REQUEST_IMAGES, MINIMUM_JOB_POINTS
 from apps.core.validators import validate_image
 from apps.core.models import Address
 from apps.core.serializers import AddressSerializer
-from apps.core.choices import JobOfferStatus, JobDisputeDecision
+from apps.core.choices import DisputeSource, JobOfferStatus, JobDisputeDecision
 
 from apps.providers.models import ProviderProfile
 
@@ -163,6 +163,82 @@ class JobDisputeSerializer(serializers.ModelSerializer):
         }
 
 
+class AdminJobDisputeSerializer(serializers.ModelSerializer):
+    job = serializers.CharField(source="job.title", read_only=True)
+    customer = serializers.CharField(source="job.customer.full_name", read_only=True)
+    job_started_at = serializers.DateTimeField(source="job.started_at", read_only=True)
+    job_deadline = serializers.DateTimeField(source="job.deadline", read_only=True)
+    accepted_at = serializers.SerializerMethodField()
+    progress_updates = serializers.SerializerMethodField()
+    completion_images = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobDispute
+        fields = [
+            "id",
+            "job",
+            "customer",
+            "source",
+            "customer_reason",
+            "system_reason",
+            "provider_response",
+            "provider_responded_at",
+            "job_started_at",
+            "job_deadline",
+            "accepted_at",
+            "progress_updates",
+            "completion_images",
+            "admin_note",
+            "decision",
+            "provider_percentage",
+            "resolved_at",
+        ]
+        read_only_fields = [
+            "id",
+            "customer_reason",
+            "system_reason",
+            "source",
+            "provider_response",
+            "provider_responded_at",
+            "resolved_at",
+        ]
+
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
+    def get_accepted_at(self, dispute):
+        offer = dispute.job.job_offers.filter(status=JobOfferStatus.ACCEPTED).first()
+        return offer.updated_at if offer else None
+
+    @extend_schema_field(JobProgressUpdateSerializer(many=True))
+    def get_progress_updates(self, dispute):
+        return JobProgressUpdateSerializer(
+            dispute.job.job_progress_updates.all(),
+            many=True,
+            context=self.context,
+        ).data
+
+    @extend_schema_field(JobCompletionImageReadSerializer(many=True))
+    def get_completion_images(self, dispute):
+        return JobCompletionImageReadSerializer(
+            dispute.job.job_completion_images.all(),
+            many=True,
+            context=self.context,
+        ).data
+
+    def validate(self, attrs):
+        decision = attrs.get("decision")
+        pct = attrs.get("provider_percentage")
+        if decision == JobDisputeDecision.PARTIAL_PAY:
+            if not pct:
+                raise serializers.ValidationError(
+                    {"provider_percentage": "Required for partial pay (1-99)."}
+                )
+        elif pct is not None:
+            raise serializers.ValidationError(
+                {"provider_percentage": "Only allowed with partial_pay."}
+            )
+        return attrs
+
+
 class ProviderDisputeResponseSerializer(serializers.ModelSerializer):
     class Meta:
         model = JobDispute
@@ -292,7 +368,7 @@ class JobRequestReadSerializer(serializers.ModelSerializer):
         # Same audience as the full address: owner, accepted provider, admin.
         if not self._can_see_full_details(job):
             return []
-        # job_progress_updates is prefetched (Step 7c), so this uses the cache.
+        # job_progress_updates is prefetched so this uses the cache.
         return JobProgressUpdateSerializer(
             job.job_progress_updates.all(), many=True, context=self.context
         ).data
@@ -490,83 +566,348 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
         )
 
 
-class AdminJobDisputeSerializer(serializers.ModelSerializer):
+# --------------------------------------------------------------------------
+# Shared helpers
+# --------------------------------------------------------------------------
+class JobCardLocationSerializer(serializers.ModelSerializer):
+    """Area only: no street, coordinates or address id."""
+
+    class Meta:
+        model = Address
+        fields = ["city", "state"]
+        read_only_fields = fields
+
+
+class ThumbnailMethodMixin:
+    """
+    First uploaded request image. Needs the view to prefetch
+    job_request_images ordered by created_at (it does, see views).
+    """
+
+    @extend_schema_field(JobRequestImageSerializer(allow_null=True))
+    def get_thumbnail(self, job):
+        images = list(job.job_request_images.all())
+        if not images:
+            return None
+        return JobRequestImageSerializer(images[0], context=self.context).data
+
+
+class DisputeSummaryMixin(serializers.Serializer):
+    """
+    dispute_id / dispute_source / dispute_decision.
+    All three are null when the job has no dispute. dispute_decision is also
+    null while the dispute is unresolved (the model stores "" for that).
+    Open dispute  = dispute_id != null and dispute_decision == null.
+    """
+
+    dispute_id = serializers.UUIDField(
+        source="dispute.id", read_only=True, allow_null=True
+    )
+    dispute_source = serializers.ChoiceField(
+        source="dispute.source",
+        choices=DisputeSource.choices,
+        read_only=True,
+        allow_null=True,
+    )
+    dispute_decision = serializers.SerializerMethodField()
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=JobDisputeDecision.choices, allow_null=True)
+    )
+    def get_dispute_decision(self, job):
+        # A reverse OneToOne that does not exist raises an AttributeError
+        # subclass, so getattr's default handles "no dispute".
+        dispute = getattr(job, "dispute", None)
+        return (dispute.decision or None) if dispute else None
+
+
+AUTO_RELEASE_HELP = (
+    "For AWAITING_CONFIRMATION jobs: when payment is released automatically and "
+    "disputes stop being accepted. Null if the job has no deadline."
+)
+EARNING_HELP = (
+    "Points credited to the provider after the platform fee. Null until the "
+    "provider has been paid (job confirmed, or a dispute resolved with "
+    "release_points or partial_pay)."
+)
+
+
+# --------------------------------------------------------------------------
+# GET /jobs/ (list), customers and staff
+# --------------------------------------------------------------------------
+class CustomerJobListSerializer(ThumbnailMethodMixin, serializers.ModelSerializer):
+    category = serializers.StringRelatedField()
+    primary_location = JobCardLocationSerializer(read_only=True)
+    thumbnail = serializers.SerializerMethodField()
+    offers_count = serializers.IntegerField(
+        read_only=True, help_text="Number of pending offers on the job."
+    )
+    dispute_id = serializers.UUIDField(
+        source="dispute.id", read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = JobRequest
+        fields = [
+            "id",
+            "category",
+            "title",
+            "points_amount",
+            "status",
+            "primary_location",
+            "thumbnail",
+            "created_at",
+            "deadline",
+            "offers_count",
+            "dispute_id",
+        ]
+        read_only_fields = fields
+
+
+class AdminJobListSerializer(CustomerJobListSerializer):
+    customer = serializers.CharField(source="customer.full_name", read_only=True)
+
+    class Meta(CustomerJobListSerializer.Meta):
+        fields = CustomerJobListSerializer.Meta.fields + ["customer"]
+        read_only_fields = fields
+
+
+# --------------------------------------------------------------------------
+# GET /jobs/ (list) and GET /jobs/{id}/, verified providers browsing
+# --------------------------------------------------------------------------
+class ProviderBrowseJobListSerializer(
+    ThumbnailMethodMixin, serializers.ModelSerializer
+):
+    category = serializers.StringRelatedField()
+    primary_location = JobCardLocationSerializer(read_only=True)
+    thumbnail = serializers.SerializerMethodField()
+    customer = serializers.SerializerMethodField()
+    my_offer_status = serializers.ChoiceField(
+        choices=JobOfferStatus.choices,
+        read_only=True,
+        allow_null=True,
+        help_text="Status of this provider's own offer on the job. Null if none.",
+    )
+
+    class Meta:
+        model = JobRequest
+        fields = [
+            "id",
+            "category",
+            "title",
+            "points_amount",
+            "status",
+            "primary_location",
+            "thumbnail",
+            "created_at",
+            "deadline",
+            "customer",
+            "my_offer_status",
+        ]
+        read_only_fields = fields
+
+    def get_customer(self, job) -> str:
+        return job.customer.user.first_name or "Customer"
+
+
+class JobMyOfferSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = JobRequestOffer
+        fields = ["id", "status", "created_at"]
+        read_only_fields = fields
+
+
+class ProviderBrowseJobDetailSerializer(serializers.ModelSerializer):
+    category = serializers.StringRelatedField()
+    customer = serializers.SerializerMethodField()
+    primary_location = JobCardLocationSerializer(read_only=True)
+    secondary_location = JobCardLocationSerializer(read_only=True, allow_null=True)
+    request_images = JobRequestImageSerializer(
+        many=True, source="job_request_images", read_only=True
+    )
+    my_offer = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobRequest
+        fields = [
+            "id",
+            "customer",
+            "category",
+            "title",
+            "description",
+            "points_amount",
+            "status",
+            "deadline",
+            "created_at",
+            "primary_location",
+            "secondary_location",
+            "request_images",
+            "my_offer",
+        ]
+        read_only_fields = fields
+
+    def get_customer(self, job) -> str:
+        return job.customer.user.first_name or "Customer"
+
+    @extend_schema_field(JobMyOfferSerializer(allow_null=True))
+    def get_my_offer(self, job):
+        # Prefetched with to_attr="my_offers", filtered to this provider.
+        offers = getattr(job, "my_offers", [])
+        if not offers:
+            return None
+        return JobMyOfferSerializer(offers[0], context=self.context).data
+
+
+# --------------------------------------------------------------------------
+# GET /jobs/provider/my-jobs/ and /jobs/provider/my-jobs/{id}/
+# --------------------------------------------------------------------------
+class ProviderJobListSerializer(
+    ThumbnailMethodMixin, DisputeSummaryMixin, serializers.ModelSerializer
+):
+    category = serializers.StringRelatedField()
+    customer = serializers.CharField(source="customer.full_name", read_only=True)
+    primary_location = JobCardLocationSerializer(read_only=True)
+    thumbnail = serializers.SerializerMethodField()
+    auto_release_at = serializers.DateTimeField(
+        read_only=True, allow_null=True, help_text=AUTO_RELEASE_HELP
+    )
+    provider_earning_points = serializers.IntegerField(
+        read_only=True, allow_null=True, help_text=EARNING_HELP
+    )
+    # Annotated in the view
+    progress_updates_count = serializers.IntegerField(read_only=True)
+    completion_images_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = JobRequest
+        fields = [
+            "id",
+            "category",
+            "title",
+            "customer",
+            "points_amount",
+            "provider_earning_points",
+            "status",
+            "primary_location",
+            "thumbnail",
+            "created_at",
+            "deadline",
+            "started_at",
+            "auto_release_at",
+            "completion_requested_at",
+            "completed_at",
+            "progress_updates_count",
+            "completion_images_count",
+            "dispute_id",
+            "dispute_source",
+            "dispute_decision",
+        ]
+        read_only_fields = fields
+
+
+class ProviderJobDetailSerializer(DisputeSummaryMixin, serializers.ModelSerializer):
+    """
+    The accepted provider sees the customer's full name and the full
+    addresses, same audience as JobRequestReadSerializer._can_see_full_details.
+    No offers list, no phone number.
+    """
+
+    category = serializers.StringRelatedField()
+    customer = serializers.CharField(source="customer.full_name", read_only=True)
+    primary_location = AddressSerializer(read_only=True)
+    secondary_location = AddressSerializer(read_only=True, allow_null=True)
+    request_images = JobRequestImageSerializer(
+        many=True, source="job_request_images", read_only=True
+    )
+    completion_images = JobCompletionImageReadSerializer(
+        many=True, source="job_completion_images", read_only=True
+    )
+    progress_updates = JobProgressUpdateSerializer(
+        many=True, source="job_progress_updates", read_only=True
+    )
+    auto_release_at = serializers.DateTimeField(
+        read_only=True, allow_null=True, help_text=AUTO_RELEASE_HELP
+    )
+    provider_earning_points = serializers.IntegerField(
+        read_only=True, allow_null=True, help_text=EARNING_HELP
+    )
+
+    class Meta:
+        model = JobRequest
+        fields = [
+            "id",
+            "customer",
+            "category",
+            "title",
+            "description",
+            "points_amount",
+            "provider_earning_points",
+            "status",
+            "primary_location",
+            "secondary_location",
+            "request_images",
+            "created_at",
+            "deadline",
+            "started_at",
+            "auto_release_at",
+            "completion_requested_at",
+            "completed_at",
+            "completion_images",
+            "progress_updates",
+            "dispute_id",
+            "dispute_source",
+            "dispute_decision",
+        ]
+        read_only_fields = fields
+
+
+# --------------------------------------------------------------------------
+# GET /jobs/disputes/ (list)
+# --------------------------------------------------------------------------
+class JobDisputeListSerializer(serializers.ModelSerializer):
     job = serializers.CharField(source="job.title", read_only=True)
+    job_id = serializers.UUIDField(read_only=True)
     customer = serializers.CharField(source="job.customer.full_name", read_only=True)
-    job_started_at = serializers.DateTimeField(source="job.started_at", read_only=True)
-    job_deadline = serializers.DateTimeField(source="job.deadline", read_only=True)
-    accepted_at = serializers.SerializerMethodField()
-    progress_updates = serializers.SerializerMethodField()
-    completion_images = serializers.SerializerMethodField()
+    provider = serializers.SerializerMethodField()
+    decision = serializers.SerializerMethodField()
+    provider_responded = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDispute
         fields = [
             "id",
             "job",
+            "job_id",
             "customer",
+            "provider",
             "source",
-            "customer_reason",
-            "system_reason",
-            "provider_response",
-            "provider_responded_at",
-            "job_started_at",
-            "job_deadline",
-            "accepted_at",
-            "progress_updates",
-            "completion_images",
-            "admin_note",
             "decision",
             "provider_percentage",
+            "provider_responded",
+            "created_at",
             "resolved_at",
         ]
-        read_only_fields = [
-            "id",
-            "customer_reason",
-            "system_reason",
-            "source",
-            "provider_response",
-            "provider_responded_at",
-            "resolved_at",
-        ]
+        read_only_fields = fields
 
-    @extend_schema_field(serializers.DateTimeField(allow_null=True))
-    def get_accepted_at(self, dispute):
-        offer = dispute.job.job_offers.filter(status=JobOfferStatus.ACCEPTED).first()
-        return offer.updated_at if offer else None
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_provider(self, dispute):
+        # Prefetched with to_attr="accepted_offers" (see the view).
+        offers = getattr(dispute.job, "accepted_offers", [])
+        return offers[0].provider.business_name if offers else None
 
-    @extend_schema_field(JobProgressUpdateSerializer(many=True))
-    def get_progress_updates(self, dispute):
-        return JobProgressUpdateSerializer(
-            dispute.job.job_progress_updates.all(),
-            many=True,
-            context=self.context,
-        ).data
+    @extend_schema_field(
+        serializers.ChoiceField(choices=JobDisputeDecision.choices, allow_null=True)
+    )
+    def get_decision(self, dispute):
+        return dispute.decision or None
 
-    @extend_schema_field(JobCompletionImageReadSerializer(many=True))
-    def get_completion_images(self, dispute):
-        return JobCompletionImageReadSerializer(
-            dispute.job.job_completion_images.all(),
-            many=True,
-            context=self.context,
-        ).data
-
-    def validate(self, attrs):
-        decision = attrs.get("decision")
-        pct = attrs.get("provider_percentage")
-        if decision == JobDisputeDecision.PARTIAL_PAY:
-            if not pct:
-                raise serializers.ValidationError(
-                    {"provider_percentage": "Required for partial pay (1-99)."}
-                )
-        elif pct is not None:
-            raise serializers.ValidationError(
-                {"provider_percentage": "Only allowed with partial_pay."}
-            )
-        return attrs
+    def get_provider_responded(self, dispute) -> bool:
+        return bool(dispute.provider_response)
 
 
-# ---------- Documentation-only serializers and reusable pieces ----------
+# --------------------------------------------------------------------------
+# Documentation-only serializers and reusable pieces 
+# --------------------------------------------------------------------------
 class JobsDetailResponseSerializer(serializers.Serializer):
     detail = serializers.CharField()
 

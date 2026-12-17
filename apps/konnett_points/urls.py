@@ -4,6 +4,7 @@ from rest_framework.routers import SimpleRouter
 
 from apps.konnett_points.views import (
     PlatformFeeEntryViewSet,
+    PointPurchaseStatusView,
     UserWalletView,
     UserTransactionView,
     PointPurchaseView,
@@ -40,8 +41,12 @@ urlpatterns = [
         "transactions/", UserTransactionView.as_view(), name="user-wallet-transactions"
     ),
     # Point Purchase
-    path("purchase/", PointPurchaseView.as_view(),
-         name="purchase-konnett-points"),
+    path("purchase/", PointPurchaseView.as_view(), name="purchase-konnett-points"),
+    path(
+        "purchases/<str:payment_reference>/",
+        PointPurchaseStatusView.as_view(),
+        name="point-purchase-status",
+    ),
     # Point Purchase Verification
     path(
         "purchase/verify/",

@@ -3,6 +3,7 @@ from django.urls import path, include
 from rest_framework.routers import SimpleRouter
 
 from apps.jobs.views import (
+    JobDisputeListView,
     JobRatingCreateView,
     JobRequestViewSet,
     JobRequestImageCreateView,
@@ -19,6 +20,7 @@ from apps.jobs.views import (
     AdminResolveDisputeView,
     JobStartView,
     JobProgressUpdateCreateView,
+    ProviderJobsViewSet,
     ProviderOfferListView,
     ProviderRespondDisputeView,
 )
@@ -27,9 +29,23 @@ router = SimpleRouter()
 router.register("", JobRequestViewSet, basename="job")
 
 urlpatterns = [
-    ####  JOBS  ####
+    # --------------------------------------------------------------------------
+    # JOBS
+    # --------------------------------------------------------------------------
     path("", include(router.urls)),
-    ####  JOB IMAGES  ####
+    path(
+        "provider/my-jobs/",
+        ProviderJobsViewSet.as_view({"get": "list"}),
+        name="provider-jobs",
+    ),
+    path(
+        "provider/my-jobs/<uuid:pk>/",
+        ProviderJobsViewSet.as_view({"get": "retrieve"}),
+        name="provider-job-detail",
+    ),
+    # --------------------------------------------------------------------------
+    # JOB IMAGES
+    # --------------------------------------------------------------------------
     path(
         "<uuid:pk>/images/",
         JobRequestImageCreateView.as_view(),
@@ -40,7 +56,9 @@ urlpatterns = [
         JobRequestImageDeleteView.as_view(),
         name="job-image-delete",
     ),
-    ####  OFFERS  ####
+    # --------------------------------------------------------------------------
+    # OFFERS
+    # --------------------------------------------------------------------------
     path("<uuid:pk>/offers/", JobOfferView.as_view(), name="job-offers"),
     path("provider/offers/", ProviderOfferListView.as_view(), name="provider-offers"),
     path(
@@ -58,7 +76,9 @@ urlpatterns = [
         JobOfferWithdrawView.as_view(),
         name="job-offer-withdraw",
     ),
-    ####  PROGRESS  ####
+    # --------------------------------------------------------------------------
+    # PROGRESS
+    # --------------------------------------------------------------------------
     path(
         "<uuid:pk>/start/",
         JobStartView.as_view(),
@@ -69,7 +89,9 @@ urlpatterns = [
         JobProgressUpdateCreateView.as_view(),
         name="job-progress-create",
     ),
-    ####  COMPLETIONS  ####
+    # --------------------------------------------------------------------------
+    # COMPLETIONS
+    # --------------------------------------------------------------------------
     path(
         "<uuid:pk>/completion-images/",
         JobCompletionImageCreateView.as_view(),
@@ -85,9 +107,14 @@ urlpatterns = [
         JobConfirmCompletionView.as_view(),
         name="job-confirm-completion",
     ),
-    ####  RATING  ####
+    # --------------------------------------------------------------------------
+    # RATING
+    # --------------------------------------------------------------------------
     path("<uuid:pk>/rating/", JobRatingCreateView.as_view(), name="job-rating"),
-    ####  DISPUTES  ####
+    # --------------------------------------------------------------------------
+    # DISPUTES
+    # --------------------------------------------------------------------------
+    path("disputes/", JobDisputeListView.as_view(), name="job-dispute-list"),
     path(
         "<uuid:pk>/dispute/", JobDisputeCreateView.as_view(), name="job-dispute-create"
     ),

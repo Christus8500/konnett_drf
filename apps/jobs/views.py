@@ -1,13 +1,13 @@
 import logging
 
 from django.db import transaction
-from django.db.models import F, Q, Prefetch
+from django.db.models import F, Q, Prefetch, Count, OuterRef, Subquery
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 
 from django_filters.rest_framework import DjangoFilterBackend
 
-from rest_framework import viewsets, generics, status
+from rest_framework import viewsets, generics, status, mixins
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
@@ -24,6 +24,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
+    PolymorphicProxySerializer,
     extend_schema,
     extend_schema_view,
 )
@@ -61,7 +62,10 @@ from apps.jobs.models import (
 )
 from apps.jobs.mixins import JobRequestMixin, ProviderMixin
 from apps.jobs.serializers import (
+    AdminJobListSerializer,
+    CustomerJobListSerializer,
     JobCompletionConfirmedResponseSerializer,
+    JobDisputeListSerializer,
     JobRequestReadSerializer,
     JobRequestWriteSerializer,
     JobRequestImageSerializer,
@@ -72,12 +76,17 @@ from apps.jobs.serializers import (
     AdminJobDisputeSerializer,
     JobsDetailResponseSerializer,
     JobRatingSerializer,
+    ProviderBrowseJobDetailSerializer,
+    ProviderBrowseJobListSerializer,
+    ProviderJobDetailSerializer,
+    ProviderJobListSerializer,
+    ProviderJobsSerializer,
     ProviderRatingSerializer,
     JobProgressUpdateSerializer,
     ProviderDisputeResponseSerializer,
     JobStartedResponseSerializer,
 )
-from apps.jobs.filters import JobFilter
+from apps.jobs.filters import JobDisputeFilter, JobFilter
 from apps.jobs.notifications import (
     create_dispute_cancelled_provider_notification,
     create_dispute_refunded_customer_notification,
@@ -111,6 +120,17 @@ from apps.providers.models import ProviderProfile
 logger = logging.getLogger(__name__)
 
 
+def get_user_role(user):
+    """Same precedence as the old get_queryset: staff, customer, provider."""
+    if user.is_staff:
+        return "staff"
+    if hasattr(user, "customer_profile"):
+        return "customer"
+    if hasattr(user, "provider_profile"):
+        return "provider"
+    return None
+
+
 def _detail(description):
     return OpenApiResponse(
         response=JobsDetailResponseSerializer, description=description
@@ -126,6 +146,9 @@ def _path_uuid(name, description):
     )
 
 
+# --------------------------------------------------------------------------
+# DOCS
+# --------------------------------------------------------------------------
 JOB_ID = _path_uuid("id", "Job ID.")
 DISPUTE_ID = _path_uuid("id", "Dispute ID.")
 OFFER_ID = _path_uuid("id", "Offer ID.")
@@ -133,14 +156,10 @@ IMAGE_ID = _path_uuid("id", "Image ID.")
 PROVIDER_ID = _path_uuid("provider_id", "Provider profile ID.")
 
 JOB_NOT_FOUND = OpenApiResponse(description="Job not found.")
-# check_accepted_provider() returns 404 when the job has no accepted offer.
 JOB_OR_PROVIDER_NOT_FOUND = OpenApiResponse(
     description="Job not found, or it has no accepted provider."
 )
 OFFER_NOT_FOUND = OpenApiResponse(description="Offer not found.")
-# The mixins raise ValidationError("message") with a bare string, which DRF
-# renders as a JSON ARRAY of messages, not {"detail": ...}. Explicit
-# Response/dict errors in the views use {"detail": "..."}.
 STATE_ERROR_NOTE = (
     " State errors (wrong job/offer status) are returned as a JSON array of "
     'messages, e.g. ["This job is not open."]; other failures use {"detail": "..."}.'
@@ -156,6 +175,21 @@ NOT_ALLOWED = OpenApiResponse(
         '(e.g. {"detail": "You do not own this job."}).'
     ),
 )
+JOB_LIST_ITEM = PolymorphicProxySerializer(
+    component_name="JobListItem",
+    serializers=[
+        CustomerJobListSerializer,
+        AdminJobListSerializer,
+        ProviderBrowseJobListSerializer,
+    ],
+    resource_type_field_name=None,
+)
+JOB_DETAIL = PolymorphicProxySerializer(
+    component_name="JobDetail",
+    serializers=[JobRequestReadSerializer, ProviderBrowseJobDetailSerializer],
+    resource_type_field_name=None,
+)
+
 
 # Create your views here.
 
@@ -165,13 +199,19 @@ NOT_ALLOWED = OpenApiResponse(
         tags=["Jobs"],
         summary="List jobs",
         description=(
-            "Staff see all jobs. Customers see their own. Verified providers see "
-            "pending and open jobs plus the jobs they were accepted for. Supports "
-            "the filter query parameters, `search` (title, description) and "
-            "`ordering` (`created_at`, `points_amount`). Paginated."
+            "The response shape depends on the caller's role. "
+            "Customers get their own jobs (`CustomerJobListSerializer`: card fields "
+            "and `offers_count` of pending offers). Staff get all jobs (same card "
+            "plus the customer's full name). Verified providers get only `pending` "
+            "and `open` jobs (card fields, the customer's first name and "
+            "`my_offer_status`, their own offer's status or null). Jobs a provider "
+            "was accepted for are at `GET /api/jobs/provider/my-jobs/`. Use "
+            "`GET /api/jobs/{id}/` for the full job. Supports the filter query "
+            "parameters, `search` (title, description) and `ordering` "
+            "(`created_at`, `points_amount`). Paginated."
         ),
         responses={
-            200: JobRequestReadSerializer,
+            200: JOB_LIST_ITEM,
             401: UNAUTHORIZED,
             403: NOT_ALLOWED,
             429: THROTTLED,
@@ -180,8 +220,16 @@ NOT_ALLOWED = OpenApiResponse(
     retrieve=extend_schema(
         tags=["Jobs"],
         summary="Get a job",
+        description=(
+            "Customers (own jobs) and staff get the full job: offers, progress "
+            "updates, completion images, dispute id and `can_rate`. Verified "
+            "providers get a reduced view of `pending` and `open` jobs: "
+            "area-level locations, the customer's first name and `my_offer` (their "
+            "own offer, or null). For a job the provider was accepted for, use "
+            "`GET /api/jobs/provider/my-jobs/{id}/`."
+        ),
         responses={
-            200: JobRequestReadSerializer,
+            200: JOB_DETAIL,
             401: UNAUTHORIZED,
             403: NOT_ALLOWED,
             404: JOB_NOT_FOUND,
@@ -243,6 +291,10 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
     http_method_names = ["post", "get", "patch", "delete"]
     parser_classes = [MultiPartParser, FormParser]
 
+    # Without this, the router's default pk pattern also matches words like
+    # "disputes" in /api/jobs/disputes/ and sends them to this viewset.
+    lookup_value_regex = "[0-9a-fA-F-]{36}"
+
     filter_backends = [
         DjangoFilterBackend,
         SearchFilter,
@@ -254,22 +306,37 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
     ordering_fields = ["created_at", "points_amount"]
     throttle_scope = "job_mutations"
 
-    # ^ get_queryset retrieves the queryset of JobRequest instances based on the authenticated user's role.
-    # If the user is a staff member, all job requests are returned.
-    # If the user is a customer, only their own job requests are returned.
-    # If the user is a provider, only pending job requests are returned.
-    def get_queryset(self):
-        offer_queryset = JobRequestOffer.objects.select_related(
-            "provider",
-            "job",
+    # ---- helpers -----------------------------------------------------------
+    def _role(self):
+        return get_user_role(self.request.user)
+
+    def _scope_to_role(self, queryset, role):
+        user = self.request.user
+        if role == "staff":
+            return queryset
+        if role == "customer":
+            return queryset.filter(customer=user.customer_profile)
+        if role == "provider":
+            return queryset.filter(
+                status__in=[JobRequestStatus.PENDING, JobRequestStatus.OPEN]
+            )
+        return queryset.none()
+
+    @staticmethod
+    def _ordered_images():
+        # Oldest first, so the list thumbnail is the first uploaded image.
+        return Prefetch(
+            "job_request_images",
+            queryset=JobRequestImage.objects.order_by("created_at"),
         )
 
+    def _full_queryset(self):
+        """create/update/destroy depend on it."""
+        offer_queryset = JobRequestOffer.objects.select_related("provider", "job")
         dispute_queryset = JobDispute.objects.select_related(
-            "job",
-            "job__customer__user",
+            "job", "job__customer__user"
         )
-
-        queryset = JobRequest.objects.select_related(
+        return JobRequest.objects.select_related(
             "customer",
             "customer__user",
             "category",
@@ -280,36 +347,62 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
             "job_request_images",
             "job_completion_images",
             "job_progress_updates",
+            Prefetch("job_offers", queryset=offer_queryset),
+            Prefetch("dispute", queryset=dispute_queryset),
+        )
+
+    def _list_queryset(self, role):
+        """Lean: no offers list, no progress updates, no completion images."""
+        qs = JobRequest.objects.select_related(
+            "category", "primary_location", "dispute"
+        ).prefetch_related(self._ordered_images())
+
+        if role == "provider":
+            provider = self.request.user.provider_profile
+            my_offer_status = JobRequestOffer.objects.filter(
+                job=OuterRef("pk"), provider=provider
+            ).values("status")[:1]
+            return qs.select_related("customer__user").annotate(
+                my_offer_status=Subquery(my_offer_status)
+            )
+
+        qs = qs.annotate(
+            offers_count=Count(
+                "job_offers",
+                filter=Q(job_offers__status=JobOfferStatus.PENDING),
+                distinct=True,
+            )
+        )
+        if role == "staff":
+            qs = qs.select_related("customer__user")
+        return qs
+
+    def _provider_detail_queryset(self):
+        provider = self.request.user.provider_profile
+        return JobRequest.objects.select_related(
+            "customer__user", "category", "primary_location", "secondary_location"
+        ).prefetch_related(
+            self._ordered_images(),
             Prefetch(
                 "job_offers",
-                queryset=offer_queryset,
-            ),
-            Prefetch(
-                "dispute",
-                queryset=dispute_queryset,
+                queryset=JobRequestOffer.objects.filter(provider=provider),
+                to_attr="my_offers",
             ),
         )
 
-        user = self.request.user
-
-        if user.is_staff:
-            return queryset
-
-        if hasattr(user, "customer_profile"):
-            return queryset.filter(customer=user.customer_profile)
-
-        if hasattr(user, "provider_profile"):
-            own_job_ids = JobRequestOffer.objects.filter(
-                provider=user.provider_profile,
-                status=JobOfferStatus.ACCEPTED,
-            ).values("job_id")
-
-            return queryset.filter(
-                Q(status__in=[JobRequestStatus.PENDING, JobRequestStatus.OPEN])
-                | Q(pk__in=own_job_ids)
-            )
-
-        return queryset.none()
+    # ^ get_queryset retrieves the queryset of JobRequest instances based on the authenticated user's role.
+    # If the user is a staff member, all job requests are returned.
+    # If the user is a customer, only their own job requests are returned.
+    # If the user is a provider, only pending job requests are returned.
+    def get_queryset(self):
+        role = self._role()
+        if self.action == "list":
+            qs = self._list_queryset(role)
+        elif self.action == "retrieve" and role == "provider":
+            qs = self._provider_detail_queryset()
+        else:
+            qs = self._full_queryset()
+        return self._scope_to_role(qs, role)
 
     def get_object(self):
         if self.action in ("partial_update", "destroy"):
@@ -322,9 +415,20 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
         return super().get_object()
 
     def get_serializer_class(self):
-        if self.action in ["create", "partial_update"]:
+        if self.action in ("create", "partial_update"):
             return JobRequestWriteSerializer
+        if getattr(self, "swagger_fake_view", False):
+            return JobRequestReadSerializer
 
+        role = self._role()
+        if self.action == "list":
+            return {
+                "staff": AdminJobListSerializer,
+                "customer": CustomerJobListSerializer,
+                "provider": ProviderBrowseJobListSerializer,
+            }.get(role, CustomerJobListSerializer)
+        if self.action == "retrieve" and role == "provider":
+            return ProviderBrowseJobDetailSerializer
         return JobRequestReadSerializer
 
     def get_permissions(self):
@@ -353,9 +457,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
         # Re-fetch through get_queryset() so the prefetches the read serializer
         # relies on are in place, and the shape matches GET /jobs/{id}/.
         job = self.get_queryset().get(pk=job.pk)
-        data = JobRequestReadSerializer(
-            job, context=self.get_serializer_context()
-        ).data
+        data = JobRequestReadSerializer(job, context=self.get_serializer_context()).data
         return Response(data, status=status_code)
 
     def create(self, request, *args, **kwargs):
@@ -476,6 +578,100 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
         )
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Jobs"],
+        summary="List my jobs (provider)",
+        description=(
+            "Jobs the authenticated provider was accepted for, in any status "
+            "(`in_progress`, `awaiting_confirmation`, `completed`, `disputed`, "
+            "`cancelled`). Does not require the provider to still be verified. "
+            "Returns a lightweight card per job; use "
+            "`GET /api/jobs/provider/my-jobs/{id}/` for the full detail. "
+            "`provider_earning_points` is null until the provider is paid. "
+            "`dispute_id` is null when the job has no dispute, and "
+            "`dispute_decision` is null until an admin resolves it. Supports the "
+            "job filter query parameters, `search` (title, description) and "
+            "`ordering` (`created_at`, `deadline`, `points_amount`; prefix with "
+            "`-` for descending). Newest first by default. Paginated."
+        ),
+        responses={
+            200: ProviderJobListSerializer,
+            401: UNAUTHORIZED,
+            403: NOT_ALLOWED,
+            429: THROTTLED,
+        },
+    ),
+    retrieve=extend_schema(
+        tags=["Jobs"],
+        summary="Get one of my jobs (provider)",
+        description=(
+            "Full detail of a job the authenticated provider was accepted for: "
+            "description, full addresses, the customer's full name, request "
+            "images, progress updates, completion images, earnings and dispute "
+            "summary. For `pending` and `open` jobs use `GET /api/jobs/{id}/`."
+        ),
+        responses={
+            200: ProviderJobDetailSerializer,
+            401: UNAUTHORIZED,
+            403: NOT_ALLOWED,
+            404: OpenApiResponse(
+                description="Job not found, or the provider was not accepted for it."
+            ),
+            429: THROTTLED,
+        },
+    ),
+)
+class ProviderJobsViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+):
+    http_method_names = ["get"]
+    permission_classes = [IsProvider]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = JobFilter
+    search_fields = ["title", "description"]
+    ordering_fields = ["created_at", "deadline", "points_amount"]
+
+    def get_throttles(self):
+        return [UserRateThrottle()]
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return ProviderJobDetailSerializer
+        return ProviderJobListSerializer
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return JobRequest.objects.none()
+
+        provider = self.request.user.provider_profile
+        # One accepted offer per job (unique constraint), so no duplicates.
+        qs = JobRequest.objects.filter(
+            job_offers__provider=provider,
+            job_offers__status=JobOfferStatus.ACCEPTED,
+        ).select_related("customer__user", "category", "primary_location", "dispute")
+
+        if self.action == "retrieve":
+            return qs.select_related("secondary_location").prefetch_related(
+                "job_request_images", "job_completion_images", "job_progress_updates"
+            )
+
+        return (
+            qs.annotate(
+                progress_updates_count=Count("job_progress_updates", distinct=True),
+                completion_images_count=Count("job_completion_images", distinct=True),
+            )
+            .prefetch_related(
+                Prefetch(
+                    "job_request_images",
+                    queryset=JobRequestImage.objects.order_by("created_at"),
+                )
+            )
+            .order_by("-created_at")
+        )
+
 
 # (Decorator is on the class: spectacular reads the post handler, not create().)
 @extend_schema(
@@ -1617,6 +1813,68 @@ class JobDisputeCreateView(JobRequestMixin, generics.CreateAPIView):
         )
 
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        tags=["Disputes"],
+        summary="List disputes",
+        description=(
+            "Admins see all disputes. Customers see disputes on their own jobs. "
+            "Providers see disputes on jobs they were accepted for. Open one with "
+            "`GET /api/jobs/disputes/{id}/`. An open dispute has `decision` null. "
+            "`provider_percentage` is set only for `partial_pay`. Filters: "
+            "`source`, `decision`, `is_resolved`, `provider_responded`, `job` "
+            "(job id), `created_after`, `created_before` (ISO 8601). `search` "
+            "matches the job title. `ordering`: `created_at`, `resolved_at` "
+            "(prefix with `-` for descending). Newest first by default. Paginated."
+        ),
+        responses={
+            200: JobDisputeListSerializer,
+            401: UNAUTHORIZED,
+            403: NOT_ALLOWED,
+            429: THROTTLED,
+        },
+    )
+)
+class JobDisputeListView(generics.ListAPIView):
+    serializer_class = JobDisputeListSerializer
+    permission_classes = [IsCustomer | IsProvider | IsAdminUser]
+    throttle_classes = [UserRateThrottle]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = JobDisputeFilter
+    search_fields = ["job__title"]
+    ordering_fields = ["created_at", "resolved_at"]
+    ordering = ["-created_at"]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return JobDispute.objects.none()
+
+        user = self.request.user
+        qs = JobDispute.objects.select_related(
+            "job", "job__customer__user"
+        ).prefetch_related(
+            Prefetch(
+                "job__job_offers",
+                queryset=JobRequestOffer.objects.filter(
+                    status=JobOfferStatus.ACCEPTED
+                ).select_related("provider"),
+                to_attr="accepted_offers",
+            )
+        )
+
+        role = get_user_role(user)
+        if role == "staff":
+            return qs
+        if role == "customer":
+            return qs.filter(job__customer=user.customer_profile)
+        if role == "provider":
+            return qs.filter(
+                job__job_offers__provider=user.provider_profile,
+                job__job_offers__status=JobOfferStatus.ACCEPTED,
+            )
+        return qs.none()
 
 
 @extend_schema(

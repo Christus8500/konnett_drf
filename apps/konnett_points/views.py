@@ -277,6 +277,46 @@ class PointPurchaseView(generics.CreateAPIView):
         )
 
 
+@extend_schema(
+    tags=["Points"],
+    summary="Get a point purchase (customers)",
+    description=(
+        "Returns one of the customer's own purchases, looked up by its "
+        "`payment_reference` (the `tx_ref` given to the payment SDK). Use it to "
+        "confirm a payment: after the SDK closes, poll this endpoint until "
+        "`status` is `successful` or `failed`. Points are credited by the "
+        "payment provider's webhook, usually within seconds, so do not rely on "
+        "the SDK's own result. While `status` is `pending`, `purchased_at` is "
+        "null. When it becomes `successful`, the wallet has been credited and a "
+        "`purchase` entry exists in `GET /api/konnett_points/transactions/`. "
+        "Purchases of other customers return 404."
+    ),
+    responses={
+        200: PointPurchaseSerializer,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        404: OpenApiResponse(description="Purchase not found."),
+        429: THROTTLED,
+    },
+)
+class PointPurchaseStatusView(generics.RetrieveAPIView):
+    serializer_class = PointPurchaseSerializer
+    permission_classes = [IsCustomer]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "purchase_status"
+    lookup_field = "payment_reference"
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return PointPurchase.objects.none()
+
+        # Filtering by the caller's profile is what makes other people's
+        # references return 404 instead of their data.
+        return PointPurchase.objects.select_related("customer__user").filter(
+            customer=self.request.user.customer_profile
+        )
+
+
 # Maps the provider's status strings to your PaymentStatus values.
 # Check the provider's docs for the exact strings they send.
 PROVIDER_STATUS_MAP = {

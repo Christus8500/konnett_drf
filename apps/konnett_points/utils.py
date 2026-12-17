@@ -169,7 +169,7 @@ def create_point_purchase_record(
     status=PaymentStatus.PENDING,
 ):
     points = int(money_amount)
-    admin_fee_points = int(points * ADMIN_FEE_RATE)
+    admin_fee_points = calculate_fee(points)
     credited_points = points - admin_fee_points
 
     return PointPurchase.objects.create(
@@ -384,7 +384,7 @@ def pay_provider(job, accepted_offer):
 def pay_provider_partial(job, accepted_offer, percentage):
     """
     Pay the provider a percentage of the original job amount
-    when an IN_PROGRESS job expires.
+    when dispute decision is PARTIAL PAY.
 
     Example:
         Job amount: 10,000
@@ -424,7 +424,7 @@ def pay_provider_partial(job, accepted_offer, percentage):
         job_points * Decimal(percentage) / Decimal(100))
 
     # Admin fee is taken from the provider's allocated amount.
-    admin_fee_points = int(provider_gross_points * ADMIN_FEE_RATE)
+    admin_fee_points = calculate_fee(provider_gross_points)
 
     # Provider's actual earnings.
     provider_points = provider_gross_points - admin_fee_points
