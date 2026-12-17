@@ -124,6 +124,13 @@ paths:
           description: ''
         '400':
           description: Invalid credentials or malformed request.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountPendingDeletion'
+          description: The credentials are correct but the account is scheduled for
+            deletion. Offer the user `POST /api/accounts/restore/`.
   /api/accounts/me/:
     get:
       operationId: accounts_me_retrieve
@@ -143,6 +150,82 @@ paths:
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
+  /api/accounts/me/delete/:
+    post:
+      operationId: accounts_me_delete_create
+      description: Starts the deletion. The account is deactivated immediately, the
+        user's pending and open jobs are cancelled, pending offers are withdrawn,
+        all sessions are signed out and a confirmation email is sent. After `deletion_scheduled_for`
+        the account is anonymized and any wallet balance is forfeited. Until then
+        the user can restore it with `POST /api/accounts/restore/`. Call `GET /api/accounts/me/deletion-preview/`
+        first. Cancelled jobs and withdrawn offers are not brought back by a restore.
+      summary: Delete my account
+      tags:
+      - Users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionBlocked'
+          description: Either a validation error (wrong `password`, missing `acknowledge_forfeit`)
+            mapping field names to messages, or `{detail, blockers}` when the account
+            cannot be deleted yet.
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          description: Admin accounts cannot be deleted here.
+        '429':
+          description: Too many requests. Try again later.
+  /api/accounts/me/deletion-preview/:
+    get:
+      operationId: accounts_me_deletion_preview_retrieve
+      description: 'Call this before the confirmation screen. Everything the app shows
+        comes from this response: `warnings` (already worded, most important first),
+        `will_be_deleted` and `will_be_kept`. A non-empty `blockers` list means deletion
+        cannot proceed now. When `acknowledgement_required` is true, the delete request
+        must send `acknowledge_forfeit: true`. If `wallet.can_withdraw_first` is true,
+        offer the user a withdrawal before they delete.'
+      summary: Preview account deletion
+      tags:
+      - Users
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionPreview'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          description: Admin accounts cannot be deleted here.
+        '429':
+          description: Too many requests. Try again later.
   /api/accounts/password-reset/:
     post:
       operationId: accounts_password_reset_create
@@ -267,6 +350,37 @@ paths:
           description: ''
         '400':
           description: Validation error. Body maps field names to lists of error messages.
+  /api/accounts/restore/:
+    post:
+      operationId: accounts_restore_create
+      description: 'Works only during the grace period after a deletion request. Does
+        not log the user in: call the login endpoint afterwards. The error is deliberately
+        the same for a wrong password, an unknown email and an account that can no
+        longer be restored.'
+      summary: Restore an account scheduled for deletion
+      tags:
+      - Users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRestore'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AccountRestore'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AccountRestore'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          description: Account restored. Log in now.
+        '400':
+          description: Invalid email or password, or the account cannot be restored.
+        '429':
+          description: Too many requests. Try again later.
   /api/accounts/token/refresh/:
     post:
       operationId: accounts_token_refresh_create
@@ -487,10 +601,15 @@ paths:
   /api/jobs/:
     get:
       operationId: jobs_list
-      description: Staff see all jobs. Customers see their own. Verified providers
-        see pending and open jobs plus the jobs they were accepted for. Supports the
-        filter query parameters, `search` (title, description) and `ordering` (`created_at`,
-        `points_amount`). Paginated.
+      description: 'The response shape depends on the caller''s role. Customers get
+        their own jobs (`CustomerJobListSerializer`: card fields and `offers_count`
+        of pending offers). Staff get all jobs (same card plus the customer''s full
+        name). Verified providers get only `pending` and `open` jobs (card fields,
+        the customer''s first name and `my_offer_status`, their own offer''s status
+        or null). Jobs a provider was accepted for are at `GET /api/jobs/provider/my-jobs/`.
+        Use `GET /api/jobs/{id}/` for the full job. Supports the filter query parameters,
+        `search` (title, description) and `ordering` (`created_at`, `points_amount`).
+        Paginated.'
       summary: List jobs
       parameters:
       - in: query
@@ -586,7 +705,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedJobRequestReadList'
+                $ref: '#/components/schemas/PaginatedJobListItemList'
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
@@ -638,15 +757,18 @@ paths:
   /api/jobs/{id}/:
     get:
       operationId: jobs_retrieve
-      description: Helper methods for views that operate on a JobRequest.
+      description: 'Customers (own jobs) and staff get the full job: offers, progress
+        updates, completion images, dispute id and `can_rate`. Verified providers
+        get a reduced view of `pending` and `open` jobs: area-level locations, the
+        customer''s first name and `my_offer` (their own offer, or null). For a job
+        the provider was accepted for, use `GET /api/jobs/provider/my-jobs/{id}/`.'
       summary: Get a job
       parameters:
       - in: path
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this job request.
+          pattern: ^[0-9a-fA-F-]{36}$
         required: true
       tags:
       - Jobs
@@ -658,7 +780,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobRequestRead'
+                $ref: '#/components/schemas/JobDetail'
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
@@ -682,8 +804,7 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this job request.
+          pattern: ^[0-9a-fA-F-]{36}$
         required: true
       tags:
       - Jobs
@@ -728,8 +849,7 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this job request.
+          pattern: ^[0-9a-fA-F-]{36}$
         required: true
       tags:
       - Jobs
@@ -1273,6 +1393,107 @@ paths:
           description: Job not found, or it has no accepted provider.
         '429':
           description: Too many requests. Try again later.
+  /api/jobs/disputes/:
+    get:
+      operationId: jobs_disputes_list
+      description: 'Admins see all disputes. Customers see disputes on their own jobs.
+        Providers see disputes on jobs they were accepted for. Open one with `GET
+        /api/jobs/disputes/{id}/`. An open dispute has `decision` null. `provider_percentage`
+        is set only for `partial_pay`. Filters: `source`, `decision`, `is_resolved`,
+        `provider_responded`, `job` (job id), `created_after`, `created_before` (ISO
+        8601). `search` matches the job title. `ordering`: `created_at`, `resolved_at`
+        (prefix with `-` for descending). Newest first by default. Paginated.'
+      summary: List disputes
+      parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: decision
+        schema:
+          type: string
+          enum:
+          - partial_pay
+          - refund_points
+          - release_points
+        description: |-
+          * `release_points` - Release Points
+          * `refund_points` - Refund Points
+          * `partial_pay` - Partial Pay
+      - in: query
+        name: is_resolved
+        schema:
+          type: boolean
+        description: true = an admin has decided; false = still open.
+      - in: query
+        name: job
+        schema:
+          type: string
+          format: uuid
+        description: Job id.
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: provider_responded
+        schema:
+          type: boolean
+        description: true = the provider has responded; false = no response yet.
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: source
+        schema:
+          type: string
+          enum:
+          - customer
+          - system_deadline
+        description: |-
+          * `customer` - Customer
+          * `system_deadline` - Deadline reached
+      tags:
+      - Disputes
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedJobDisputeListList'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobsDetailResponse'
+          description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
+            {"detail": "You do not own this job."}).'
+        '429':
+          description: Too many requests. Try again later.
   /api/jobs/disputes/{id}/:
     get:
       operationId: jobs_disputes_retrieve
@@ -1597,6 +1818,166 @@ paths:
             {"detail": "You do not own this job."}).'
         '404':
           description: Offer not found.
+        '429':
+          description: Too many requests. Try again later.
+  /api/jobs/provider/my-jobs/:
+    get:
+      operationId: jobs_provider_my_jobs_list
+      description: Jobs the authenticated provider was accepted for, in any status
+        (`in_progress`, `awaiting_confirmation`, `completed`, `disputed`, `cancelled`).
+        Does not require the provider to still be verified. Returns a lightweight
+        card per job; use `GET /api/jobs/provider/my-jobs/{id}/` for the full detail.
+        `provider_earning_points` is null until the provider is paid. `dispute_id`
+        is null when the job has no dispute, and `dispute_decision` is null until
+        an admin resolves it. Supports the job filter query parameters, `search` (title,
+        description) and `ordering` (`created_at`, `deadline`, `points_amount`; prefix
+        with `-` for descending). Newest first by default. Paginated.
+      summary: List my jobs (provider)
+      parameters:
+      - in: query
+        name: category__name__icontains
+        schema:
+          type: string
+      - in: query
+        name: category__name__iexact
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: points_amount
+        schema:
+          type: integer
+      - in: query
+        name: points_amount__gt
+        schema:
+          type: integer
+      - in: query
+        name: points_amount__lt
+        schema:
+          type: integer
+      - in: query
+        name: points_amount__range
+        schema:
+          type: array
+          items:
+            type: integer
+        description: Multiple values may be separated by commas.
+        explode: false
+        style: form
+      - in: query
+        name: primary_location__city__iexact
+        schema:
+          type: string
+      - in: query
+        name: primary_location__latitude
+        schema:
+          type: number
+      - in: query
+        name: primary_location__longitude
+        schema:
+          type: number
+      - in: query
+        name: primary_location__state__iexact
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: secondary_location__city__iexact
+        schema:
+          type: string
+      - in: query
+        name: secondary_location__latitude
+        schema:
+          type: number
+      - in: query
+        name: secondary_location__longitude
+        schema:
+          type: number
+      - in: query
+        name: secondary_location__state__iexact
+        schema:
+          type: string
+      - in: query
+        name: status__iexact
+        schema:
+          type: string
+      tags:
+      - Jobs
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProviderJobListList'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobsDetailResponse'
+          description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
+            {"detail": "You do not own this job."}).'
+        '429':
+          description: Too many requests. Try again later.
+  /api/jobs/provider/my-jobs/{id}/:
+    get:
+      operationId: jobs_provider_my_jobs_retrieve
+      description: 'Full detail of a job the authenticated provider was accepted for:
+        description, full addresses, the customer''s full name, request images, progress
+        updates, completion images, earnings and dispute summary. For `pending` and
+        `open` jobs use `GET /api/jobs/{id}/`.'
+      summary: Get one of my jobs (provider)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Jobs
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderJobDetail'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobsDetailResponse'
+          description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
+            {"detail": "You do not own this job."}).'
+        '404':
+          description: Job not found, or the provider was not accepted for it.
         '429':
           description: Too many requests. Try again later.
   /api/jobs/provider/offers/:
@@ -1937,13 +2318,69 @@ paths:
               schema:
                 $ref: '#/components/schemas/PointsDetailResponse'
           description: Point purchase not found.
+  /api/konnett_points/purchases/{payment_reference}/:
+    get:
+      operationId: konnett_points_purchases_retrieve
+      description: 'Returns one of the customer''s own purchases, looked up by its
+        `payment_reference` (the `tx_ref` given to the payment SDK). Use it to confirm
+        a payment: after the SDK closes, poll this endpoint until `status` is `successful`
+        or `failed`. Points are credited by the payment provider''s webhook, usually
+        within seconds, so do not rely on the SDK''s own result. While `status` is
+        `pending`, `purchased_at` is null. When it becomes `successful`, the wallet
+        has been credited and a `purchase` entry exists in `GET /api/konnett_points/transactions/`.
+        Purchases of other customers return 404.'
+      summary: Get a point purchase (customers)
+      parameters:
+      - in: path
+        name: payment_reference
+        schema:
+          type: string
+        required: true
+      tags:
+      - Points
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointPurchase'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '403':
+          description: You do not have permission to perform this action.
+        '404':
+          description: Purchase not found.
+        '429':
+          description: Too many requests. Try again later.
   /api/konnett_points/transactions/:
     get:
       operationId: konnett_points_transactions_list
-      description: Paginated and cached. Supports the filter query parameters and
-        `ordering` (`created_at`, `points`); newest first by default.
+      description: 'Paginated and cached. Filters: `transaction_type` (one type),
+        `transaction_type__in` (several, comma-separated), `job`, `created_after`
+        and `created_before` (ISO 8601). `ordering`: `created_at`, `points` (prefix
+        with `-` for descending); newest first by default.'
       summary: List my point transactions
       parameters:
+      - in: query
+        name: created_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: created_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: job
+        schema:
+          type: string
+          format: uuid
+        description: Job id.
       - name: ordering
         required: false
         in: query
@@ -1971,6 +2408,8 @@ paths:
           - unlock
           - withdrawal
         description: |-
+          One transaction type: purchase, lock, unlock, provider_pay, earned, withdrawal, refund, adjustment or admin_fee.
+
           * `purchase` - Purchase
           * `lock` - Lock
           * `unlock` - Unlock
@@ -1980,6 +2419,15 @@ paths:
           * `refund` - Refund
           * `adjustment` - Adjustment
           * `admin_fee` - Admin Fee
+      - in: query
+        name: transaction_type__in
+        schema:
+          type: array
+          items:
+            type: string
+        description: Several transaction types, comma-separated, e.g. `purchase,refund`.
+        explode: false
+        style: form
       tags:
       - Points
       security:
@@ -3109,6 +3557,128 @@ paths:
           description: ''
 components:
   schemas:
+    AccountDeletionBlocked:
+      type: object
+      properties:
+        detail:
+          type: string
+        blockers:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeletionBlocker'
+      required:
+      - blockers
+      - detail
+    AccountDeletionPreview:
+      type: object
+      properties:
+        can_delete:
+          type: boolean
+          description: False while `blockers` is not empty.
+        blockers:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeletionBlocker'
+        grace_days:
+          type: integer
+        scheduled_for:
+          type: string
+          format: date-time
+          description: When the deletion would become final if requested now.
+        wallet:
+          $ref: '#/components/schemas/DeletionWallet'
+        pending_purchases:
+          type: integer
+          description: Recent payments still being processed.
+        jobs_to_cancel:
+          type: integer
+        offers_to_withdraw:
+          type: integer
+        acknowledgement_required:
+          type: boolean
+          description: 'True when points will be forfeited; the delete request must
+            then send `acknowledge_forfeit: true`.'
+        warnings:
+          type: array
+          items:
+            type: string
+          description: Ready-to-display warnings, most important first.
+        will_be_deleted:
+          type: array
+          items:
+            type: string
+        will_be_kept:
+          type: array
+          items:
+            type: string
+      required:
+      - acknowledgement_required
+      - blockers
+      - can_delete
+      - grace_days
+      - jobs_to_cancel
+      - offers_to_withdraw
+      - pending_purchases
+      - scheduled_for
+      - wallet
+      - warnings
+      - will_be_deleted
+      - will_be_kept
+    AccountDeletionRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          writeOnly: true
+        acknowledge_forfeit:
+          type: boolean
+          default: false
+          description: Required (true) when the preview says `acknowledgement_required`.
+      required:
+      - password
+    AccountDeletionResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        deletion_scheduled_for:
+          type: string
+          format: date-time
+      required:
+      - deletion_scheduled_for
+      - message
+    AccountPendingDeletion:
+      type: object
+      description: Body of the 403 returned by login for an account in its grace period.
+      properties:
+        detail:
+          type: string
+        code:
+          $ref: '#/components/schemas/AccountPendingDeletionCodeEnum'
+        deletion_scheduled_for:
+          type: string
+          format: date-time
+      required:
+      - code
+      - deletion_scheduled_for
+      - detail
+    AccountPendingDeletionCodeEnum:
+      enum:
+      - account_pending_deletion
+      type: string
+      description: '* `account_pending_deletion` - account_pending_deletion'
+    AccountRestore:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
     Address:
       type: object
       properties:
@@ -3197,7 +3767,7 @@ components:
           type: string
         decision:
           oneOf:
-          - $ref: '#/components/schemas/DecisionEnum'
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           - $ref: '#/components/schemas/BlankEnum'
         provider_percentage:
           type: integer
@@ -3224,6 +3794,72 @@ components:
       - resolved_at
       - source
       - system_reason
+    AdminJobList:
+      type: object
+      description: |-
+        First uploaded request image. Needs the view to prefetch
+        job_request_images ordered by created_at (it does, see views).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        thumbnail:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestImage'
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        offers_count:
+          type: integer
+          readOnly: true
+          description: Number of pending offers on the job.
+        dispute_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        customer:
+          type: string
+          readOnly: true
+      required:
+      - category
+      - created_at
+      - customer
+      - deadline
+      - dispute_id
+      - id
+      - offers_count
+      - points_amount
+      - primary_location
+      - status
+      - thumbnail
+      - title
     AdminWithdrawalRequest:
       type: object
       description: 'For admins paying out: full bank details from the request''s snapshot.'
@@ -3342,6 +3978,68 @@ components:
       - id
       - name
       - slug
+    CustomerJobList:
+      type: object
+      description: |-
+        First uploaded request image. Needs the view to prefetch
+        job_request_images ordered by created_at (it does, see views).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        thumbnail:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestImage'
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        offers_count:
+          type: integer
+          readOnly: true
+          description: Number of pending offers on the job.
+        dispute_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+      required:
+      - category
+      - created_at
+      - deadline
+      - dispute_id
+      - id
+      - offers_count
+      - points_amount
+      - primary_location
+      - status
+      - thumbnail
+      - title
     CustomerProfile:
       type: object
       description: |-
@@ -3423,7 +4121,46 @@ components:
       - id
       - updated_at
       - user_id
-    DecisionEnum:
+    DeletionBlocker:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/DeletionBlockerCodeEnum'
+        message:
+          type: string
+      required:
+      - code
+      - message
+    DeletionBlockerCodeEnum:
+      enum:
+      - active_jobs
+      - unpaid_withdrawals
+      type: string
+      description: |-
+        * `active_jobs` - active_jobs
+        * `unpaid_withdrawals` - unpaid_withdrawals
+    DeletionWallet:
+      type: object
+      properties:
+        available_points:
+          type: integer
+        locked_points:
+          type: integer
+        forfeited_points:
+          type: integer
+          description: Points lost when the account is deleted (available + locked).
+        minimum_withdrawal_points:
+          type: integer
+        can_withdraw_first:
+          type: boolean
+          description: True when the available balance is enough for a withdrawal.
+      required:
+      - available_points
+      - can_withdraw_first
+      - forfeited_points
+      - locked_points
+      - minimum_withdrawal_points
+    DisputeDecisionEnum:
       enum:
       - release_points
       - refund_points
@@ -3480,6 +4217,19 @@ components:
       required:
       - id
       - name
+    JobCardLocation:
+      type: object
+      description: 'Area only: no street, coordinates or address id.'
+      properties:
+        city:
+          type: string
+          readOnly: true
+        state:
+          type: string
+          readOnly: true
+      required:
+      - city
+      - state
     JobCompletionConfirmedResponse:
       type: object
       properties:
@@ -3531,6 +4281,10 @@ components:
       - created_at
       - id
       - image
+    JobDetail:
+      oneOf:
+      - $ref: '#/components/schemas/JobRequestRead'
+      - $ref: '#/components/schemas/ProviderBrowseJobDetail'
     JobDispute:
       type: object
       properties:
@@ -3561,7 +4315,7 @@ components:
           readOnly: true
         decision:
           allOf:
-          - $ref: '#/components/schemas/DecisionEnum'
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           readOnly: true
       required:
       - admin_note
@@ -3573,6 +4327,70 @@ components:
       - provider_response
       - source
       - system_reason
+    JobDisputeList:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        job:
+          type: string
+          readOnly: true
+        job_id:
+          type: string
+          format: uuid
+          readOnly: true
+        customer:
+          type: string
+          readOnly: true
+        provider:
+          type: string
+          nullable: true
+          readOnly: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/DisputeSourceEnum'
+          readOnly: true
+        decision:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        provider_percentage:
+          type: integer
+          readOnly: true
+          nullable: true
+        provider_responded:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - customer
+      - decision
+      - id
+      - job
+      - job_id
+      - provider
+      - provider_percentage
+      - provider_responded
+      - resolved_at
+      - source
+    JobListItem:
+      oneOf:
+      - $ref: '#/components/schemas/CustomerJobList'
+      - $ref: '#/components/schemas/AdminJobList'
+      - $ref: '#/components/schemas/ProviderBrowseJobList'
     JobLocation:
       type: object
       description: |-
@@ -3603,6 +4421,25 @@ components:
       required:
       - city
       - state
+    JobMyOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobOfferStatusEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - status
     JobOfferStatusEnum:
       enum:
       - pending
@@ -4008,6 +4845,9 @@ components:
           pattern: (?:jpg|jpeg|png|webp)$
       required:
       - id
+    NullEnum:
+      enum:
+      - null
     PaginatedApprovedWithdrawalRequestList:
       type: object
       required:
@@ -4031,6 +4871,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ApprovedWithdrawalRequest'
+    PaginatedJobDisputeListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobDisputeList'
+    PaginatedJobListItemList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobListItem'
     PaginatedJobRequestOfferList:
       type: object
       required:
@@ -4054,29 +4940,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JobRequestOffer'
-    PaginatedJobRequestReadList:
-      type: object
-      required:
-      - count
-      - results
-      properties:
-        count:
-          type: integer
-          example: 123
-        next:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=4
-        previous:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=2
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/JobRequestRead'
     PaginatedMailboxMessageListList:
       type: object
       required:
@@ -4146,6 +5009,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PointTransaction'
+    PaginatedProviderJobListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderJobList'
     PaginatedProviderRatingList:
       type: object
       required:
@@ -4345,7 +5231,7 @@ components:
           type: string
         decision:
           oneOf:
-          - $ref: '#/components/schemas/DecisionEnum'
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           - $ref: '#/components/schemas/BlankEnum'
         provider_percentage:
           type: integer
@@ -4780,6 +5666,16 @@ components:
         points:
           type: integer
           readOnly: true
+          description: Points purchased, before the platform fee.
+        admin_fee_points:
+          type: integer
+          readOnly: true
+          description: Platform fee taken from the purchased points.
+        credited_points:
+          type: integer
+          readOnly: true
+          description: Points added to the wallet once the payment succeeds (points
+            minus the fee).
         payment_reference:
           type: string
           readOnly: true
@@ -4797,7 +5693,9 @@ components:
           format: date-time
           readOnly: true
       required:
+      - admin_fee_points
       - created_at
+      - credited_points
       - customer_email
       - customer_fullname
       - customer_phone_number
@@ -4864,6 +5762,143 @@ components:
           type: string
       required:
       - detail
+    ProviderBrowseJobDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        customer:
+          type: string
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        secondary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+          nullable: true
+        request_images:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRequestImage'
+          readOnly: true
+        my_offer:
+          allOf:
+          - $ref: '#/components/schemas/JobMyOffer'
+          nullable: true
+          readOnly: true
+      required:
+      - category
+      - created_at
+      - customer
+      - deadline
+      - description
+      - id
+      - my_offer
+      - points_amount
+      - primary_location
+      - request_images
+      - secondary_location
+      - status
+      - title
+    ProviderBrowseJobList:
+      type: object
+      description: |-
+        First uploaded request image. Needs the view to prefetch
+        job_request_images ordered by created_at (it does, see views).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        thumbnail:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestImage'
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        customer:
+          type: string
+          readOnly: true
+        my_offer_status:
+          readOnly: true
+          nullable: true
+          description: |-
+            Status of this provider's own offer on the job. Null if none.
+
+            * `pending` - Pending
+            * `accepted` - Accepted
+            * `rejected` - Rejected
+            * `withdrawn` - Withdrawn
+          oneOf:
+          - $ref: '#/components/schemas/JobOfferStatusEnum'
+          - $ref: '#/components/schemas/NullEnum'
+      required:
+      - category
+      - created_at
+      - customer
+      - deadline
+      - id
+      - my_offer_status
+      - points_amount
+      - primary_location
+      - status
+      - thumbnail
+      - title
     ProviderDisputeResponse:
       type: object
       properties:
@@ -4883,6 +5918,255 @@ components:
       - id
       - provider_responded_at
       - provider_response
+    ProviderJobDetail:
+      type: object
+      description: |-
+        The accepted provider sees the customer's full name and the full
+        addresses, same audience as JobRequestReadSerializer._can_see_full_details.
+        No offers list, no phone number.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        customer:
+          type: string
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        provider_earning_points:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Points credited to the provider after the platform fee. Null
+            until the provider has been paid (job confirmed, or a dispute resolved
+            with release_points or partial_pay).
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/Address'
+          readOnly: true
+        secondary_location:
+          allOf:
+          - $ref: '#/components/schemas/Address'
+          readOnly: true
+          nullable: true
+        request_images:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRequestImage'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        auto_release_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: 'For AWAITING_CONFIRMATION jobs: when payment is released automatically
+            and disputes stop being accepted. Null if the job has no deadline.'
+        completion_requested_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        completion_images:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobCompletionImageRead'
+          readOnly: true
+        progress_updates:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobProgressUpdate'
+          readOnly: true
+        dispute_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        dispute_source:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/DisputeSourceEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        dispute_decision:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
+          - $ref: '#/components/schemas/NullEnum'
+      required:
+      - auto_release_at
+      - category
+      - completed_at
+      - completion_images
+      - completion_requested_at
+      - created_at
+      - customer
+      - deadline
+      - description
+      - dispute_decision
+      - dispute_id
+      - dispute_source
+      - id
+      - points_amount
+      - primary_location
+      - progress_updates
+      - provider_earning_points
+      - request_images
+      - secondary_location
+      - started_at
+      - status
+      - title
+    ProviderJobList:
+      type: object
+      description: |-
+        First uploaded request image. Needs the view to prefetch
+        job_request_images ordered by created_at (it does, see views).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        customer:
+          type: string
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        provider_earning_points:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Points credited to the provider after the platform fee. Null
+            until the provider has been paid (job confirmed, or a dispute resolved
+            with release_points or partial_pay).
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        thumbnail:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestImage'
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        auto_release_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: 'For AWAITING_CONFIRMATION jobs: when payment is released automatically
+            and disputes stop being accepted. Null if the job has no deadline.'
+        completion_requested_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        progress_updates_count:
+          type: integer
+          readOnly: true
+        completion_images_count:
+          type: integer
+          readOnly: true
+        dispute_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        dispute_source:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/DisputeSourceEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        dispute_decision:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
+          - $ref: '#/components/schemas/NullEnum'
+      required:
+      - auto_release_at
+      - category
+      - completed_at
+      - completion_images_count
+      - completion_requested_at
+      - created_at
+      - customer
+      - deadline
+      - dispute_decision
+      - dispute_id
+      - dispute_source
+      - id
+      - points_amount
+      - primary_location
+      - progress_updates_count
+      - provider_earning_points
+      - started_at
+      - status
+      - thumbnail
+      - title
     ProviderProfile:
       type: object
       description: |-

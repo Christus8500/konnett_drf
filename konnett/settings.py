@@ -346,6 +346,8 @@ SPECTACULAR_SETTINGS = {
         "EmailOutboxStatusEnum": "apps.core.choices.EmailOutboxStatus.choices",
         "PlatformFeeSourceEnum": "apps.core.choices.PlatformFeeSource.choices",
         "RegisterRoleEnum": [UserRole.CUSTOMER, UserRole.PROVIDER],
+        "DisputeDecisionEnum": "apps.core.choices.JobDisputeDecision.choices",
+        "DisputeSourceEnum": "apps.core.choices.DisputeSource.choices",
     },
     "REDOC_DIST": "SIDECAR",
     "SWAGGER_UI_DIST": "SIDECAR",
