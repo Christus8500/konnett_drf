@@ -18,3 +18,9 @@ MAX_JOB_COMPLETION_IMAGES = 6
 MAX_JOB_PROGRESS_UPDATES = 20
 
 JOB_REVIEW_WINDOW_HOURS = 24
+
+ACCOUNT_DELETION_GRACE_DAYS = 30
+ACCOUNT_DELETION_REMINDER_DAYS = 3  
+# A purchase still "pending" after this long is treated as abandoned checkout
+# and does not trigger the "payment still processing" warning.
+PENDING_PURCHASE_WINDOW_HOURS = 24

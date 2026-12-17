@@ -3,6 +3,9 @@ from rest_framework.routers import DefaultRouter, SimpleRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.views import (
+    AccountDeletionPreviewView,
+    AccountDeletionRequestView,
+    AccountRestoreView,
     RegisterView,
     LoginView,
     ResendEmailVerification,
@@ -25,6 +28,13 @@ urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
     path("me/", UserView.as_view(), name="me"),
+    path(
+        "me/deletion-preview/",
+        AccountDeletionPreviewView.as_view(),
+        name="account-deletion-preview",
+    ),
+    path("me/delete/", AccountDeletionRequestView.as_view(), name="account-delete"),
+    path("restore/", AccountRestoreView.as_view(), name="account-restore"),
     path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path(
         "verify-email/",

@@ -49,6 +49,17 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel, UUIDModel):
     bank_name = models.CharField(max_length=255, blank=True, default="")
     bank_details_changed_at = models.DateTimeField(null=True, blank=True)
 
+    # Account deletion (30-day grace period, then anonymization)
+    deletion_requested_at = models.DateTimeField(null=True, blank=True)
+    deletion_scheduled_for = models.DateTimeField(null=True, blank=True)
+    deletion_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    anonymized_at = models.DateTimeField(null=True, blank=True)
+    #-- Meaning of the fields:
+    #   is_active False + deletion_scheduled_for set + anonymized_at null
+    #       = in the grace period (can still be restored)
+    #   anonymized_at set
+    #       = personal data erased, cannot be restored
+
     # Custom user manager for handling user creation and superuser creation
     objects = UserManager()
 
@@ -57,6 +68,9 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel, UUIDModel):
     REQUIRED_FIELDS = ["first_name", "last_name"]
 
     class Meta:
+        indexes = [
+            models.Index(fields=["deletion_scheduled_for"], name="user_deletion_sched_idx"),
+        ]
         constraints = [
             models.UniqueConstraint(Lower("email"), name="unique_lower_email"),
         ]

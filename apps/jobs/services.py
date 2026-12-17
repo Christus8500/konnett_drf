@@ -29,6 +29,39 @@ logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
+def cancel_job_request(job):
+    """
+    Cancel a PENDING or OPEN job.
+    The caller must already hold the job's row lock (select_for_update) and
+    must have loaded job.customer.user (select_related("customer__user")).
+
+    Releases the reserved points, rejects pending offers and notifies the
+    customer and the providers whose offers were pending.
+    Returns the list of offers that were pending.
+    """
+    pending_offers = list(
+        job.job_offers.select_related("provider__user").filter(
+            status=JobOfferStatus.PENDING
+        )
+    )
+
+    job.status = JobRequestStatus.CANCELLED
+    job.save(update_fields=["status", "updated_at"])
+
+    release_reserved_points(job, transaction_type=TransactionType.UNLOCK)
+
+    JobRequestOffer.objects.filter(pk__in=[o.pk for o in pending_offers]).update(
+        status=JobOfferStatus.REJECTED
+    )
+
+    users = [job.customer.user] + [o.provider.user for o in pending_offers]
+    transaction.on_commit(
+        lambda: create_job_cancelled_notification(users=users, job=job)
+    )
+    return pending_offers
+
+
+@transaction.atomic
 def expire_job(job):
     """
     Automatically handle a job that has reached its deadline.

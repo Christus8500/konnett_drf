@@ -2,10 +2,12 @@ from django.contrib.auth import authenticate
 from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 
-from rest_framework import serializers
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
 from rest_framework_simplejwt.token_blacklist.models import (
     OutstandingToken,
@@ -19,6 +21,9 @@ from apps.accounts.tokens import (
 )
 from apps.accounts.bank_details import apply_user_update
 from apps.accounts.validators import validate_password
+from apps.accounts.deletion import (
+    build_deletion_preview,
+)
 
 from apps.core.choices import UserRole
 from apps.core.models import Address
@@ -87,6 +92,23 @@ class RegisterSerializer(serializers.ModelSerializer):
         return user
 
 
+class AccountPendingDeletion(APIException):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "account_pending_deletion"
+
+    def __init__(self, scheduled_for):
+        super().__init__(
+            detail={
+                "detail": (
+                    "This account is scheduled for deletion. Restore it to "
+                    "sign in again."
+                ),
+                "code": "account_pending_deletion",
+                "deletion_scheduled_for": scheduled_for.isoformat(),
+            }
+        )
+
+
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(
@@ -106,6 +128,16 @@ class LoginSerializer(serializers.Serializer):
         )
 
         if not user:
+            # authenticate() rejects inactive users. Only when the password is
+            # right do we say why, so this never reveals whether an email exists.
+            pending = User.objects.filter(
+                email__iexact=email,
+                is_active=False,
+                anonymized_at__isnull=True,
+                deletion_scheduled_for__gt=timezone.now(),
+            ).first()
+            if pending and pending.check_password(password):
+                raise AccountPendingDeletion(pending.deletion_scheduled_for)
             raise serializers.ValidationError("Invalid email or password.")
 
         attrs["user"] = user
@@ -354,6 +386,106 @@ class EmailChangeConfirmSerializer(serializers.Serializer):
             BlacklistedToken.objects.get_or_create(token=t)
 
         return user
+
+
+# ---------- Account Deletion ----------
+class DeletionBlockerSerializer(serializers.Serializer):
+    code = serializers.ChoiceField(choices=["active_jobs", "unpaid_withdrawals"])
+    message = serializers.CharField()
+
+
+class DeletionWalletSerializer(serializers.Serializer):
+    available_points = serializers.IntegerField()
+    locked_points = serializers.IntegerField()
+    forfeited_points = serializers.IntegerField(
+        help_text="Points lost when the account is deleted (available + locked)."
+    )
+    minimum_withdrawal_points = serializers.IntegerField()
+    can_withdraw_first = serializers.BooleanField(
+        help_text="True when the available balance is enough for a withdrawal."
+    )
+
+
+class AccountDeletionPreviewSerializer(serializers.Serializer):
+    can_delete = serializers.BooleanField(
+        help_text="False while `blockers` is not empty."
+    )
+    blockers = DeletionBlockerSerializer(many=True)
+    grace_days = serializers.IntegerField()
+    scheduled_for = serializers.DateTimeField(
+        help_text="When the deletion would become final if requested now."
+    )
+    wallet = DeletionWalletSerializer()
+    pending_purchases = serializers.IntegerField(
+        help_text="Recent payments still being processed."
+    )
+    jobs_to_cancel = serializers.IntegerField()
+    offers_to_withdraw = serializers.IntegerField()
+    acknowledgement_required = serializers.BooleanField(
+        help_text=(
+            "True when points will be forfeited; the delete request must then "
+            "send `acknowledge_forfeit: true`."
+        )
+    )
+    warnings = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Ready-to-display warnings, most important first.",
+    )
+    will_be_deleted = serializers.ListField(child=serializers.CharField())
+    will_be_kept = serializers.ListField(child=serializers.CharField())
+
+
+class AccountDeletionRequestSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, style={"input_type": "password"})
+    acknowledge_forfeit = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="Required (true) when the preview says `acknowledgement_required`.",
+    )
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if not user.check_password(attrs["password"]):
+            raise serializers.ValidationError({"password": "Incorrect password."})
+
+        summary = build_deletion_preview(user)
+        if (
+            not summary["blockers"]
+            and summary["acknowledgement_required"]
+            and not attrs.get("acknowledge_forfeit")
+        ):
+            raise serializers.ValidationError(
+                {
+                    "acknowledge_forfeit": (
+                        "You must confirm that you understand your wallet balance "
+                        "will be forfeited."
+                    )
+                }
+            )
+        return attrs
+
+
+class AccountDeletionResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    deletion_scheduled_for = serializers.DateTimeField()
+
+
+class AccountDeletionBlockedSerializer(serializers.Serializer):
+    detail = serializers.CharField()
+    blockers = DeletionBlockerSerializer(many=True)
+
+
+class AccountRestoreSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, style={"input_type": "password"})
+
+
+class AccountPendingDeletionSerializer(serializers.Serializer):
+    """Body of the 403 returned by login for an account in its grace period."""
+
+    detail = serializers.CharField()
+    code = serializers.ChoiceField(choices=["account_pending_deletion"])
+    deletion_scheduled_for = serializers.DateTimeField()
 
 
 # ---------- Response serializers (documentation only) ----------

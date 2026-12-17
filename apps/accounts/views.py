@@ -12,12 +12,12 @@ from django.utils.http import urlsafe_base64_decode
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from rest_framework import mixins, viewsets, generics, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -36,7 +36,20 @@ from apps.core.utils import (
     set_cache,
 )
 
+from apps.accounts.deletion import (
+    DeletionBlocked,
+    RestoreNotPossible,
+    build_deletion_preview,
+    request_account_deletion,
+    restore_account,
+)
 from apps.accounts.serializers import (
+    AccountDeletionBlockedSerializer,
+    AccountDeletionPreviewSerializer,
+    AccountDeletionRequestSerializer,
+    AccountDeletionResponseSerializer,
+    AccountPendingDeletionSerializer,
+    AccountRestoreSerializer,
     ErrorResponseSerializer,
     LoginResponseSerializer,
     MessageResponseSerializer,
@@ -56,6 +69,11 @@ from apps.mails.services import create_mailbox_message, queue_email
 from apps.mails.tasks import process_email_outbox
 
 logger = logging.getLogger(__name__)
+
+
+def _reject_staff(user):
+    if user.is_staff:
+        raise PermissionDenied("Admin accounts cannot be deleted here.")
 
 
 def _client_ip(request):
@@ -222,7 +240,7 @@ class RegisterView(generics.CreateAPIView):
 
 class ResendEmailVerification(APIView):
     permission_classes = [IsAuthenticated]
-    http_method_names = ['post']
+    http_method_names = ["post"]
 
     @extend_schema(
         request=None,
@@ -269,6 +287,13 @@ class LoginView(APIView):
             200: LoginResponseSerializer,
             400: OpenApiResponse(
                 description="Invalid credentials or malformed request."
+            ),
+            403: OpenApiResponse(
+                response=AccountPendingDeletionSerializer,
+                description=(
+                    "The credentials are correct but the account is scheduled for "
+                    "deletion. Offer the user `POST /api/accounts/restore/`."
+                ),
             ),
         },
     )
@@ -657,5 +682,151 @@ class EmailChangeConfirmView(APIView):
         logger.info("Email change confirmed ip=%s", _client_ip(request))
         return Response(
             {"message": "Email updated successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+
+# ---------- Account Deletion ----------
+class AccountDeletionPreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [UserRateThrottle]
+
+    @extend_schema(
+        tags=["Users"],
+        summary="Preview account deletion",
+        description=(
+            "Call this before the confirmation screen. Everything the app shows "
+            "comes from this response: `warnings` (already worded, most "
+            "important first), `will_be_deleted` and `will_be_kept`. A non-empty "
+            "`blockers` list means deletion cannot proceed now. When "
+            "`acknowledgement_required` is true, the delete request must send "
+            "`acknowledge_forfeit: true`. If `wallet.can_withdraw_first` is true, "
+            "offer the user a withdrawal before they delete."
+        ),
+        responses={
+            200: AccountDeletionPreviewSerializer,
+            401: UNAUTHORIZED,
+            403: OpenApiResponse(description="Admin accounts cannot be deleted here."),
+            429: THROTTLED,
+        },
+    )
+    def get(self, request):
+        _reject_staff(request.user)
+        data = AccountDeletionPreviewSerializer(
+            build_deletion_preview(request.user)
+        ).data
+        return Response(data)
+
+
+class AccountDeletionRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_deletion"
+
+    @extend_schema(
+        tags=["Users"],
+        summary="Delete my account",
+        description=(
+            "Starts the deletion. The account is deactivated immediately, the "
+            "user's pending and open jobs are cancelled, pending offers are "
+            "withdrawn, all sessions are signed out and a confirmation email is "
+            "sent. After `deletion_scheduled_for` the account is anonymized and "
+            "any wallet balance is forfeited. Until then the user can restore "
+            "it with `POST /api/accounts/restore/`. Call "
+            "`GET /api/accounts/me/deletion-preview/` first. Cancelled jobs and "
+            "withdrawn offers are not brought back by a restore."
+        ),
+        request=AccountDeletionRequestSerializer,
+        responses={
+            200: AccountDeletionResponseSerializer,
+            400: OpenApiResponse(
+                response=AccountDeletionBlockedSerializer,
+                description=(
+                    "Either a validation error (wrong `password`, missing "
+                    "`acknowledge_forfeit`) mapping field names to messages, or "
+                    "`{detail, blockers}` when the account cannot be deleted yet."
+                ),
+            ),
+            401: UNAUTHORIZED,
+            403: OpenApiResponse(description="Admin accounts cannot be deleted here."),
+            429: THROTTLED,
+        },
+    )
+    def post(self, request):
+        _reject_staff(request.user)
+        serializer = AccountDeletionRequestSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            scheduled_for = request_account_deletion(request.user)
+        except DeletionBlocked as exc:
+            return Response(
+                {
+                    "detail": "Your account cannot be deleted yet.",
+                    "blockers": exc.blockers,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        data = AccountDeletionResponseSerializer(
+            {
+                "message": (
+                    "Your account has been deactivated and will be permanently "
+                    "deleted on the date shown. Sign in again before then to "
+                    "restore it."
+                ),
+                "deletion_scheduled_for": scheduled_for,
+            }
+        ).data
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class AccountRestoreView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []  # a stale or revoked token must not block this
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "account_restore"
+
+    @extend_schema(
+        tags=["Users"],
+        summary="Restore an account scheduled for deletion",
+        description=(
+            "Works only during the grace period after a deletion request. "
+            "Does not log the user in: call the login endpoint afterwards. The "
+            "error is deliberately the same for a wrong password, an unknown "
+            "email and an account that can no longer be restored."
+        ),
+        request=AccountRestoreSerializer,
+        responses={
+            200: OpenApiResponse(description="Account restored. Log in now."),
+            400: OpenApiResponse(
+                description=(
+                    "Invalid email or password, or the account cannot be restored."
+                )
+            ),
+            429: THROTTLED,
+        },
+    )
+    def post(self, request):
+        serializer = AccountRestoreSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            restore_account(
+                serializer.validated_data["email"],
+                serializer.validated_data["password"],
+            )
+        except RestoreNotPossible:
+            raise ValidationError(
+                {
+                    "detail": (
+                        "Invalid email or password, or this account can no "
+                        "longer be restored."
+                    )
+                }
+            )
+        return Response(
+            {"detail": "Your account has been restored. You can log in now."},
             status=status.HTTP_200_OK,
         )

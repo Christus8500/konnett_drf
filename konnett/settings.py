@@ -165,6 +165,16 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=15),
         "options": {"expires": 3600},
     },
+    "purge-deleted-accounts-daily": {
+        "task": "apps.accounts.tasks.purge_deleted_accounts",
+        "schedule": crontab(hour=3, minute=0),
+        "options": {"expires": 3600},
+    },
+    "send-account-deletion-reminders-daily": {
+        "task": "apps.accounts.tasks.send_account_deletion_reminders",
+        "schedule": crontab(hour=8, minute=0),
+        "options": {"expires": 3600},
+    },
 }
 
 
@@ -297,6 +307,8 @@ REST_FRAMEWORK = {
         "email_change": "5/hour",
         "email_verification": "5/hour",
         "job_progress": "30/hour",
+        "account_deletion": "3/hour",
+        "account_restore": "5/hour",
     },
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_FILTER_BACKENDS": [

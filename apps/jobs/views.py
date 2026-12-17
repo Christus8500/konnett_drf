@@ -80,7 +80,6 @@ from apps.jobs.serializers import (
     ProviderBrowseJobListSerializer,
     ProviderJobDetailSerializer,
     ProviderJobListSerializer,
-    ProviderJobsSerializer,
     ProviderRatingSerializer,
     JobProgressUpdateSerializer,
     ProviderDisputeResponseSerializer,
@@ -105,7 +104,7 @@ from apps.jobs.notifications import (
     create_dispute_partial_provider_notification,
     notify_dispute_opened,
 )
-from apps.jobs.services import create_provider_rating
+from apps.jobs.services import cancel_job_request, create_provider_rating
 
 from apps.konnett_points.utils import (
     pay_provider,
@@ -547,28 +546,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
         job = self.get_object()
         self.ensure_job_is_pending_or_open(job)
 
-        # Capture live offers BEFORE changing anything.
-        pending_offers = list(
-            job.job_offers.select_related("provider__user").filter(
-                status=JobOfferStatus.PENDING
-            )
-        )
-
-        job.status = JobRequestStatus.CANCELLED
-        job.save(update_fields=["status", "updated_at"])
-
-        release_reserved_points(job, transaction_type=TransactionType.UNLOCK)
-
-        JobRequestOffer.objects.filter(pk__in=[o.pk for o in pending_offers]).update(
-            status=JobOfferStatus.REJECTED
-        )
-
-        # Notify the customer and all providers whose offers are still pending.
-        # -- If you think users might be around 200, consider moving to celery
-        users = [job.customer.user] + [o.provider.user for o in pending_offers]
-        transaction.on_commit(
-            lambda: create_job_cancelled_notification(users=users, job=job)
-        )
+        pending_offers = cancel_job_request(job)
 
         logger.info(
             "Job cancelled by customer user_id=%s job_id=%s pending_offers_rejected=%s",

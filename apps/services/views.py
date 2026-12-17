@@ -213,7 +213,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ),
 )
 class ListCreateServiceView(ServiceReadResponseMixin, generics.ListCreateAPIView):
-    queryset = Service.objects.select_related("provider", "category")
+    queryset = Service.objects.filter(provider__user__is_active=True).select_related(
+        "provider", "category"
+    )
     filter_backends = [
         DjangoFilterBackend,
         SearchFilter,
@@ -318,7 +320,9 @@ class ListCreateServiceView(ServiceReadResponseMixin, generics.ListCreateAPIView
 class RetrieveUpdateDeleteServiceView(
     ServiceReadResponseMixin, generics.RetrieveUpdateDestroyAPIView
 ):
-    queryset = Service.objects.select_related("provider", "provider__user", "category")
+    queryset = Service.objects.filter(provider__user__is_active=True).select_related(
+        "provider", "provider__user", "category"
+    )
     http_method_names = ["get", "patch", "delete"]
 
     def get_serializer_class(self):

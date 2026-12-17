@@ -13,6 +13,9 @@ from apps.core.choices import EmailOutboxStatus
 from apps.mails.models import EmailOutbox
 
 from apps.accounts.utils import (
+    send_account_deletion_reminder_email,
+    send_account_deletion_scheduled_email,
+    send_account_restored_email,
     send_account_verification_email,
     send_bank_details_changed_email,
     send_password_reset_email,
@@ -111,6 +114,21 @@ def send_outbox_email(email):
             status=email.payload["status"],
             admin_comment=email.payload.get("admin_comment") or None,
         )
+
+    elif email.email_type == "account_deletion_scheduled":
+        user = User.objects.get(pk=email.payload["user_id"])
+        send_account_deletion_scheduled_email(user=user)
+
+    elif email.email_type == "account_deletion_reminder":
+        user = User.objects.get(pk=email.payload["user_id"])
+        # Skip if the account was restored or anonymized in the meantime.
+        if user.is_active or user.anonymized_at or not user.deletion_scheduled_for:
+            return
+        send_account_deletion_reminder_email(user=user)
+
+    elif email.email_type == "account_restored":
+        user = User.objects.get(pk=email.payload["user_id"])
+        send_account_restored_email(user=user)
 
     else:
         raise ValueError(f"Unsupported email type: {email.email_type}")

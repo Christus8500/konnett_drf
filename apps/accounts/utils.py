@@ -10,6 +10,26 @@ from apps.accounts.tokens import (
     password_reset_token_generator,
     make_email_change_token,
 )
+from apps.konnett_points.models import PointWallet
+
+
+def _date(value):
+    # UTC date, e.g. "16 January 2027"
+    return value.strftime("%d %B %Y")
+
+
+def _wallet_points(user):
+    wallet = PointWallet.objects.filter(user=user).first()
+    return (wallet.available_points + wallet.locked_points) if wallet else 0
+
+
+def _forfeit_sentence(points):
+    if points <= 0:
+        return ""
+    return (
+        f"Your wallet balance of {points:,} points will be permanently forfeited "
+        "when the account is deleted."
+    )
 
 
 def send_account_verification_email(user):
@@ -196,4 +216,87 @@ def send_bank_details_changed_email(user):
             "<p>If this was not you, change your password immediately "
             "and contact support.</p>"
         ),
+    )
+
+
+def send_account_deletion_scheduled_email(user):
+    name = user.first_name or "there"
+    date = _date(user.deletion_scheduled_for)
+    forfeit = _forfeit_sentence(_wallet_points(user))
+
+    text = (
+        f"Hello {name},\n\n"
+        "We received a request to delete your Konnett account. Your account has "
+        f"been deactivated and will be permanently deleted on {date} (UTC).\n\n"
+        + (f"{forfeit}\n\n" if forfeit else "")
+        + "To keep your account, open the Konnett app and choose Restore account, "
+        f"then sign in with your email and password before {date}.\n\n"
+        "If you did not make this request, restore your account straight away "
+        "and change your password."
+    )
+    html = (
+        "<h2>Your Konnett account is scheduled for deletion</h2>"
+        f"<p>Hello {escape(name)},</p>"
+        "<p>We received a request to delete your Konnett account. Your account has "
+        f"been deactivated and will be permanently deleted on <strong>{escape(date)}</strong> (UTC).</p>"
+        + (f"<p>{escape(forfeit)}</p>" if forfeit else "")
+        + "<p>To keep your account, open the Konnett app and choose "
+        f"<strong>Restore account</strong>, then sign in before {escape(date)}.</p>"
+        "<p>If you did not make this request, restore your account straight away "
+        "and change your password.</p>"
+    )
+    send_email(
+        subject="Your Konnett account is scheduled for deletion",
+        to=user.email,
+        text_content=text,
+        html_content=html,
+    )
+
+
+def send_account_deletion_reminder_email(user):
+    name = user.first_name or "there"
+    date = _date(user.deletion_scheduled_for)
+    forfeit = _forfeit_sentence(_wallet_points(user))
+
+    text = (
+        f"Hello {name},\n\n"
+        f"This is a reminder that your Konnett account will be permanently "
+        f"deleted on {date} (UTC).\n\n"
+        + (f"{forfeit}\n\n" if forfeit else "")
+        + "To keep it, open the Konnett app and choose Restore account before then."
+    )
+    html = (
+        "<h2>Your Konnett account will be deleted soon</h2>"
+        f"<p>Hello {escape(name)},</p>"
+        "<p>This is a reminder that your account will be permanently deleted on "
+        f"<strong>{escape(date)}</strong> (UTC).</p>"
+        + (f"<p>{escape(forfeit)}</p>" if forfeit else "")
+        + "<p>To keep it, open the Konnett app and choose "
+        "<strong>Restore account</strong> before then.</p>"
+    )
+    send_email(
+        subject="Reminder: your Konnett account will be deleted soon",
+        to=user.email,
+        text_content=text,
+        html_content=html,
+    )
+
+
+def send_account_restored_email(user):
+    name = user.first_name or "there"
+    text = (
+        f"Hello {name},\n\nYour Konnett account has been restored and you can "
+        "sign in again.\n\nIf this was not you, change your password immediately."
+    )
+    html = (
+        "<h2>Your Konnett account has been restored</h2>"
+        f"<p>Hello {escape(name)},</p>"
+        "<p>You can sign in again.</p>"
+        "<p>If this was not you, change your password immediately.</p>"
+    )
+    send_email(
+        subject="Your Konnett account has been restored",
+        to=user.email,
+        text_content=text,
+        html_content=html,
     )

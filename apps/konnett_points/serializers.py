@@ -75,6 +75,13 @@ class PointPurchaseSerializer(serializers.ModelSerializer):
             "purchased_at",
             "created_at",
         ]
+        extra_kwargs = {
+            "points": {"help_text": "Points purchased, before the platform fee."},
+            "admin_fee_points": {"help_text": "Platform fee taken from the purchased points."},
+            "credited_points": {
+                "help_text": "Points added to the wallet once the payment succeeds (points minus the fee)."
+            },
+        }
 
     # validate_money_amount ensures that the money amount is a whole number and meets the minimum requirement.
     def validate_money_amount(self, value):

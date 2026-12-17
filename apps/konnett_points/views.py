@@ -20,7 +20,12 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.throttling import BaseThrottle, UserRateThrottle, ScopedRateThrottle
 from rest_framework.decorators import action
 
-from drf_spectacular.utils import OpenApiResponse, PolymorphicProxySerializer, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiResponse,
+    PolymorphicProxySerializer,
+    extend_schema,
+    extend_schema_view,
+)
 
 from apps.core.utils import (
     generate_reference,
@@ -109,6 +114,7 @@ def _detail_response(description):
         response=PointsDetailResponseSerializer, description=description
     )
 
+
 WithdrawalResponse = PolymorphicProxySerializer(
     component_name="WithdrawalResponse",
     serializers=[WithdrawalRequestSerializer, AdminWithdrawalRequestSerializer],
@@ -186,8 +192,11 @@ class UserWalletView(generics.RetrieveAPIView):
     tags=["Points"],
     summary="List my point transactions",
     description=(
-        "Paginated and cached. Supports the filter query parameters and "
-        "`ordering` (`created_at`, `points`); newest first by default."
+        "Paginated and cached. Filters: `transaction_type` (one type), "
+        "`transaction_type__in` (several, comma-separated), `job`, "
+        "`created_after` and `created_before` (ISO 8601). `ordering`: "
+        "`created_at`, `points` (prefix with `-` for descending); newest first "
+        "by default."
     ),
     responses={
         200: PointTransactionSerializer,
