@@ -132,8 +132,14 @@ class JobRequestOfferSerializer(serializers.ModelSerializer):
 
 
 class JobDisputeSerializer(serializers.ModelSerializer):
+    """
+    A dispute on a job. `decision` is null until an admin resolves it.
+    `provider_percentage` is set only for a `partial_pay` decision.
+    """
+
     customer = serializers.CharField(source="job.customer.full_name", read_only=True)
     job = serializers.CharField(source="job.title", read_only=True)
+    decision = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDispute
@@ -145,22 +151,35 @@ class JobDisputeSerializer(serializers.ModelSerializer):
             "customer_reason",
             "system_reason",
             "provider_response",
+            "provider_responded_at",
             "admin_note",
             "decision",
+            "provider_percentage",
+            "resolved_at",
+            "created_at",
         ]
         read_only_fields = [
             "id",
             "source",
             "system_reason",
             "provider_response",
+            "provider_responded_at",
             "admin_note",
-            "decision",
+            "provider_percentage",
+            "resolved_at",
+            "created_at",
         ]
         # The model field is blank=True (system disputes have no customer
         # reason), but a customer must always give one.
         extra_kwargs = {
             "customer_reason": {"required": True, "allow_blank": False},
         }
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=JobDisputeDecision.choices, allow_null=True)
+    )
+    def get_decision(self, dispute):
+        return dispute.decision or None
 
 
 class AdminJobDisputeSerializer(serializers.ModelSerializer):
@@ -579,10 +598,8 @@ class JobCardLocationSerializer(serializers.ModelSerializer):
 
 
 class ThumbnailMethodMixin:
-    """
-    First uploaded request image. Needs the view to prefetch
-    job_request_images ordered by created_at (it does, see views).
-    """
+    # First uploaded request image. Needs the view to prefetch
+    # job_request_images ordered by created_at (the views do).
 
     @extend_schema_field(JobRequestImageSerializer(allow_null=True))
     def get_thumbnail(self, job):
@@ -593,12 +610,10 @@ class ThumbnailMethodMixin:
 
 
 class DisputeSummaryMixin(serializers.Serializer):
-    """
-    dispute_id / dispute_source / dispute_decision.
-    All three are null when the job has no dispute. dispute_decision is also
-    null while the dispute is unresolved (the model stores "" for that).
-    Open dispute  = dispute_id != null and dispute_decision == null.
-    """
+    # dispute_id / dispute_source / dispute_decision.
+    # All three are null when the job has no dispute. dispute_decision is also
+    # null while the dispute is unresolved (the model stores "" for that).
+    # Open dispute = dispute_id != null and dispute_decision == null.
 
     dispute_id = serializers.UUIDField(
         source="dispute.id", read_only=True, allow_null=True
@@ -636,6 +651,8 @@ EARNING_HELP = (
 # GET /jobs/ (list), customers and staff
 # --------------------------------------------------------------------------
 class CustomerJobListSerializer(ThumbnailMethodMixin, serializers.ModelSerializer):
+    """Job card for a customer's job list."""
+
     category = serializers.StringRelatedField()
     primary_location = JobCardLocationSerializer(read_only=True)
     thumbnail = serializers.SerializerMethodField()
@@ -665,6 +682,8 @@ class CustomerJobListSerializer(ThumbnailMethodMixin, serializers.ModelSerialize
 
 
 class AdminJobListSerializer(CustomerJobListSerializer):
+    """Customer job card plus the customer's full name (staff)."""
+
     customer = serializers.CharField(source="customer.full_name", read_only=True)
 
     class Meta(CustomerJobListSerializer.Meta):
@@ -678,6 +697,8 @@ class AdminJobListSerializer(CustomerJobListSerializer):
 class ProviderBrowseJobListSerializer(
     ThumbnailMethodMixin, serializers.ModelSerializer
 ):
+    """Job card for a provider browsing pending and open jobs."""
+
     category = serializers.StringRelatedField()
     primary_location = JobCardLocationSerializer(read_only=True)
     thumbnail = serializers.SerializerMethodField()
@@ -711,6 +732,8 @@ class ProviderBrowseJobListSerializer(
 
 
 class JobMyOfferSerializer(serializers.ModelSerializer):
+    """The provider's own offer on a job."""
+
     class Meta:
         model = JobRequestOffer
         fields = ["id", "status", "created_at"]
@@ -718,6 +741,11 @@ class JobMyOfferSerializer(serializers.ModelSerializer):
 
 
 class ProviderBrowseJobDetailSerializer(serializers.ModelSerializer):
+    """
+    Reduced job detail for a provider browsing: area-level locations, the
+    customer's first name and the provider's own offer (my_offer).
+    """
+
     category = serializers.StringRelatedField()
     customer = serializers.SerializerMethodField()
     primary_location = JobCardLocationSerializer(read_only=True)
@@ -764,6 +792,8 @@ class ProviderBrowseJobDetailSerializer(serializers.ModelSerializer):
 class ProviderJobListSerializer(
     ThumbnailMethodMixin, DisputeSummaryMixin, serializers.ModelSerializer
 ):
+    """Job card for a job the provider was accepted for."""
+
     category = serializers.StringRelatedField()
     customer = serializers.CharField(source="customer.full_name", read_only=True)
     primary_location = JobCardLocationSerializer(read_only=True)
@@ -807,9 +837,8 @@ class ProviderJobListSerializer(
 
 class ProviderJobDetailSerializer(DisputeSummaryMixin, serializers.ModelSerializer):
     """
-    The accepted provider sees the customer's full name and the full
-    addresses, same audience as JobRequestReadSerializer._can_see_full_details.
-    No offers list, no phone number.
+    Full detail of a job the provider was accepted for, including the
+    customer's full name and the full addresses.
     """
 
     category = serializers.StringRelatedField()
@@ -865,6 +894,8 @@ class ProviderJobDetailSerializer(DisputeSummaryMixin, serializers.ModelSerializ
 # GET /jobs/disputes/ (list)
 # --------------------------------------------------------------------------
 class JobDisputeListSerializer(serializers.ModelSerializer):
+    """One row in the dispute list."""
+
     job = serializers.CharField(source="job.title", read_only=True)
     job_id = serializers.UUIDField(read_only=True)
     customer = serializers.CharField(source="job.customer.full_name", read_only=True)
@@ -906,7 +937,7 @@ class JobDisputeListSerializer(serializers.ModelSerializer):
 
 
 # --------------------------------------------------------------------------
-# Documentation-only serializers and reusable pieces 
+# Documentation-only serializers and reusable pieces
 # --------------------------------------------------------------------------
 class JobsDetailResponseSerializer(serializers.Serializer):
     detail = serializers.CharField()

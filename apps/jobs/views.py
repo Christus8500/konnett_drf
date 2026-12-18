@@ -1863,6 +1863,8 @@ class JobDisputeListView(generics.ListAPIView):
         "read disputes on jobs they were accepted for. Includes the customer's "
         "reason (or the system reason if opened at the deadline), the provider's "
         "response, and the admin's decision once resolved."
+        "`decision` is null until an admin resolves the dispute."
+        "`provider_percentage` is set only for `partial_pay`."
     ),
     parameters=[DISPUTE_ID],
     responses={
@@ -1877,11 +1879,12 @@ class JobDisputeListView(generics.ListAPIView):
 )
 class JobDisputeDetailView(JobRequestMixin, ProviderMixin, generics.RetrieveAPIView):
     serializer_class = JobDisputeSerializer
-    permission_classes = [IsCustomer | IsVerifiedProvider | IsAdminUser]
+    permission_classes = [IsCustomer | IsProvider | IsAdminUser]
     throttle_classes = [UserRateThrottle]
     queryset = JobDispute.objects.select_related(
         "job",
         "job__customer",
+        "job__customer__user",
     )
 
     def get_object(self):

@@ -204,10 +204,9 @@ class UserFieldsSerializer(serializers.Serializer):
 
 
 class ProfileUpdateMixin:
-    """
-    update() for profile serializers whose Meta.fields include user-backed fields
-    (source="user.*") and address fields (source="address.*").
-    """
+    # update() for profile serializers whose Meta.fields include
+    # user-backed fields (source="user.*") and address fields
+    # (source="address.*").
 
     address_required_fields = ("address", "city", "state")
 

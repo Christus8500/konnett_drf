@@ -286,6 +286,9 @@ REVIEWER_LABEL_SALT = os.getenv("REVIEWER_LABEL_SALT")
 BANK_CHANGE_COOLDOWN_HOURS = 24
 BANK_COOLDOWN_ON_FIRST_SETUP = False
 
+SILKY_AUTHENTICATION = True   # visitor must be logged in
+SILKY_AUTHORISATION = True    # and must be staff
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -336,18 +339,18 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     # OTHER SETTINGS
+    "ENUM_ADD_EXPLICIT_BLANK_NULL_CHOICE": False,
     "ENUM_NAME_OVERRIDES": {
         "ProviderVerificationStatusEnum": "apps.core.choices.ProviderVerificationStatus.choices",
         "JobRequestStatusEnum": "apps.core.choices.JobRequestStatus.choices",
         "JobOfferStatusEnum": "apps.core.choices.JobOfferStatus.choices",
         "DisputeSourceEnum": "apps.core.choices.DisputeSource.choices",
+        "DisputeDecisionEnum": "apps.core.choices.JobDisputeDecision.choices",
         "PaymentStatusEnum": "apps.core.choices.PaymentStatus.choices",
         "WithdrawalStatusEnum": "apps.core.choices.WithdrawalStatus.choices",
         "EmailOutboxStatusEnum": "apps.core.choices.EmailOutboxStatus.choices",
         "PlatformFeeSourceEnum": "apps.core.choices.PlatformFeeSource.choices",
         "RegisterRoleEnum": [UserRole.CUSTOMER, UserRole.PROVIDER],
-        "DisputeDecisionEnum": "apps.core.choices.JobDisputeDecision.choices",
-        "DisputeSourceEnum": "apps.core.choices.DisputeSource.choices",
     },
     "REDOC_DIST": "SIDECAR",
     "SWAGGER_UI_DIST": "SIDECAR",

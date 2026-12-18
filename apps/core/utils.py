@@ -12,6 +12,8 @@ from django.utils import timezone
 from django.core.cache import cache
 from django.db.models import Avg
 
+from rest_framework import serializers
+
 from drf_spectacular.utils import OpenApiResponse
 
 
@@ -171,6 +173,11 @@ FORBIDDEN = OpenApiResponse(
     description="You do not have permission to perform this action.")
 THROTTLED = OpenApiResponse(description="Too many requests. Try again later.")
 
+class DetailResponseSerializer(serializers.Serializer):
+    detail = serializers.CharField()
+
+def detail_response(description):
+    return OpenApiResponse(response=DetailResponseSerializer, description=description)
 
 def build_list_cache_key(prefix, request, allowed_params):
     """Same results -> same key: only allowed params, sorted, then hashed."""

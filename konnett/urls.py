@@ -21,6 +21,8 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.views.generic import TemplateView
 
+from rest_framework.permissions import IsAdminUser
+
 # ! SIMPLEJWT
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
@@ -43,16 +45,25 @@ urlpatterns = [
     path("api/jobs/", include("apps.jobs.urls")),
     path("api/konnett_points/", include("apps.konnett_points.urls")),
     path("api/mails/", include("apps.mails.urls")),
-    # JWT Token Authentication
-    path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     # Endpoint for API perfomance monitoring
     path("silk/", include("silk.urls", namespace="silk")),
     # API Documentation
-    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+    path(
+        "api/schema/",
+        SpectacularAPIView.as_view(permission_classes=[IsAdminUser]),
+        name="schema",
+    ),
     # Optional UI for the API schema:
-    path('api/schema/swagger-ui/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('api/schema/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+    path(
+        "api/schema/swagger-ui/",
+        SpectacularSwaggerView.as_view(url_name="schema"),
+        name="swagger-ui",
+    ),
+    path(
+        "api/schema/redoc/",
+        SpectacularRedocView.as_view(url_name="schema"),
+        name="redoc",
+    ),
 ]
 
 landing = TemplateView.as_view(template_name="konnett-links.html")

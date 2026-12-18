@@ -1,11 +1,11 @@
 from django.urls import path, include
-from rest_framework.routers import DefaultRouter, SimpleRouter
-from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework.routers import SimpleRouter
 
 from apps.accounts.views import (
     AccountDeletionPreviewView,
     AccountDeletionRequestView,
     AccountRestoreView,
+    AccountsTokenRefreshView,
     RegisterView,
     LoginView,
     ResendEmailVerification,
@@ -35,7 +35,7 @@ urlpatterns = [
     ),
     path("me/delete/", AccountDeletionRequestView.as_view(), name="account-delete"),
     path("restore/", AccountRestoreView.as_view(), name="account-restore"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("token/refresh/", AccountsTokenRefreshView.as_view(), name="token_refresh"),
     path(
         "verify-email/",
         VerifyEmailView.as_view(),

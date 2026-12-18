@@ -19,6 +19,10 @@ class CustomerProfileSerializer(
     UserFieldsSerializer,
     serializers.ModelSerializer,
 ):
+    """
+    The authenticated customer's profile. Changing bank details requires
+    `current_password`.
+    """
     profile_image = serializers.ImageField(validators=[validate_image], required=False)
 
     address = serializers.CharField(

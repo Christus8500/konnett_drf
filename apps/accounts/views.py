@@ -15,9 +15,12 @@ from rest_framework import mixins, viewsets, generics, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
+
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -32,6 +35,7 @@ from apps.core.utils import (
     THROTTLED,
     UNAUTHORIZED,
     VALIDATION_ERROR,
+    detail_response,
     get_cache,
     set_cache,
 )
@@ -207,12 +211,12 @@ class RegisterView(generics.CreateAPIView):
             )
         )
 
-        # QUeue verification email after the transaction is committed
+        # Queue verification email after the transaction is committed
         email, _ = queue_email(
             idempotency_key=f"account-verification:{user.pk}",
             recipient=user.email,
             email_type="account_verification",
-            payload={"user_pk": str(user.pk)},
+            payload={"user_id": str(user.pk)},
         )
 
         transaction.on_commit(
@@ -238,35 +242,52 @@ class RegisterView(generics.CreateAPIView):
         )
 
 
+@extend_schema(
+    tags=["Auth"],
+    summary="Resend the verification email",
+    description=(
+        "Sends a new verification link to the account's current email "
+        "address. Taps within the same minute reuse the email already "
+        "queued, so the app should wait 60 seconds between requests. "
+        "Limited to 5 per hour."
+    ),
+    request=None,
+    responses={
+        200: ResendEmailVerificationSerializer,
+        400: detail_response("The email address is already verified."),
+        401: UNAUTHORIZED,
+        429: THROTTLED,
+    },
+)
 class ResendEmailVerification(APIView):
     permission_classes = [IsAuthenticated]
     http_method_names = ["post"]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_verification"
 
-    @extend_schema(
-        request=None,
-        responses={200: ResendEmailVerificationSerializer},
-    )
     def post(self, request):
         user = request.user
+        if user.email_verified:
+            raise ValidationError({"detail": "Your email address is already verified."})
 
-        email, _ = queue_email(
-            idempotency_key=f"account-verification:{user.pk}:{uuid4()}",
-            recipient=user.email,
-            email_type="account_verification",
-            payload={"user_pk": str(user.pk)},
-        )
-
-        transaction.on_commit(
-            lambda email_id=email.pk: process_email_outbox.delay(email_id),
-            robust=True,
-        )
+        bucket = int(time.time() // 60)
+        with transaction.atomic():
+            email, _ = queue_email(
+                idempotency_key=f"account-verification:{user.pk}:{bucket}",
+                recipient=user.email,
+                email_type="account_verification",
+                payload={"user_id": str(user.pk)},
+            )
+            transaction.on_commit(
+                lambda email_id=email.pk: process_email_outbox.delay(email_id),
+                robust=True,
+            )
 
         logger.info(
-            "Email verification mail queued for user_id=%s verification_outbox_id=%s",
+            "Email verification mail queued user_id=%s outbox_id=%s",
             user.pk,
             email.pk,
         )
-
         return Response(
             {"message": "Email verification link successfully sent."},
             status=status.HTTP_200_OK,
@@ -320,6 +341,27 @@ class LoginView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+@extend_schema(
+    tags=["Auth"],
+    summary="Refresh the access token",
+    description=(
+        "Send the refresh token to get a new access token. Refresh tokens "
+        "rotate: the response also holds a NEW refresh token, and the old one "
+        "stops working. Store both and never retry with the old refresh token. "
+        "Send one refresh at a time, because two parallel requests with the "
+        "same token make the second fail."
+    ),
+    responses={
+        200: TokenRefreshSerializer,
+        401: OpenApiResponse(
+            description="Invalid, expired or already used refresh token. Sign the user out."
+        ),
+    },
+)
+class AccountsTokenRefreshView(TokenRefreshView):
+    pass
 
 
 # UserView: A view for retrieving the currently authenticated user's information. Only accessible by authenticated users.
@@ -800,11 +842,9 @@ class AccountRestoreView(APIView):
         ),
         request=AccountRestoreSerializer,
         responses={
-            200: OpenApiResponse(description="Account restored. Log in now."),
-            400: OpenApiResponse(
-                description=(
-                    "Invalid email or password, or the account cannot be restored."
-                )
+            200: detail_response("Account restored. Log in now."),
+            400: detail_response(
+                "Invalid email or password, or the account cannot be restored."
             ),
             429: THROTTLED,
         },

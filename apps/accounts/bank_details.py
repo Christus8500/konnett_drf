@@ -99,11 +99,9 @@ def apply_user_update(user, user_data):
 
 
 class BankDetailsPasswordMixin:
-    """
-    Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
-    declare a write-only `current_password` field (and list it in Meta.fields).
-    Requires the current password whenever a bank field would really change.
-    """
+    # Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
+    # declare a write-only `current_password` field (and list it in Meta.fields).
+    # Requires the current password whenever a bank field would really change.
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

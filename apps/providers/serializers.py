@@ -23,6 +23,11 @@ class ProviderProfileSerializer(
     UserFieldsSerializer,
     serializers.ModelSerializer,
 ):
+    """
+    The authenticated provider's profile. Changing bank details requires
+    `current_password`. `is_verified`, `average_rating`, `ratings_count`
+    and `completed_jobs` are read-only.
+    """
     profile_image = serializers.ImageField(
         validators=[validate_image],
         required=False,
