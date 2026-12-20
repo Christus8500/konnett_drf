@@ -73,6 +73,7 @@ class WithdrawalStatus(models.TextChoices):
     APPROVED = "approved", "Approved"
     REJECTED = "rejected", "Rejected"
     PAID = "paid", "Paid"
+    CANCELLED = "cancelled", "Cancelled"
 
 
 # Choices of EmailOutbox status

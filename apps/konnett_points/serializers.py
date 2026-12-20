@@ -96,23 +96,22 @@ class PointPurchaseSerializer(serializers.ModelSerializer):
 # PointTransactionSerializer serializes the PointTransaction model,
 # including wallet email, purchase ID, job ID, and withdrawal request ID.
 class PointTransactionSerializer(serializers.ModelSerializer):
-    wallet_email = serializers.EmailField(
-        source="wallet.user.email",
-        read_only=True,
-    )
     purchase_id = serializers.SerializerMethodField()
     job_id = serializers.SerializerMethodField()
+    job_title = serializers.CharField(
+        source="job.title", read_only=True, allow_null=True
+    )
     withdrawal_request_id = serializers.SerializerMethodField()
 
     class Meta:
         model = PointTransaction
         fields = [
             "id",
-            "wallet_email",
             "purchase_id",
             "points",
             "transaction_type",
             "job_id",
+            "job_title",
             "withdrawal_request_id",
             "transaction_reference",
             "created_at",

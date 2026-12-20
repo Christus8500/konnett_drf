@@ -227,7 +227,7 @@ class UserTransactionView(CachedListMixin, generics.ListAPIView):
 
         return PointTransaction.objects.filter(
             wallet__user=self.request.user
-        ).select_related("wallet__user")
+        ).select_related("job")
 
 
 # PointPurchaseView allows customers to create a new PointPurchase record.
@@ -779,6 +779,99 @@ class WithdrawalRequestRetrieveView(
     )
     def get(self, request, *args, **kwargs):
         return self.retrieve(request, *args, **kwargs)
+
+
+@extend_schema(
+    tags=["Withdrawals"],
+    summary="Cancel my pending withdrawal",
+    description=(
+        "No request body. Only the owner's own PENDING request can be "
+        "cancelled. The locked points return to the available balance and the "
+        "status becomes `cancelled`. Once an admin has approved or rejected a "
+        "request it can no longer be cancelled. A new request can be made "
+        "straight away."
+    ),
+    request=None,
+    responses={
+        200: WithdrawalRequestSerializer,
+        400: _detail_response(
+            "The request is not pending, or the wallet does not hold enough "
+            "locked points for it."
+        ),
+        401: UNAUTHORIZED,
+        404: WITHDRAWAL_NOT_FOUND,
+        429: THROTTLED,
+    },
+)
+class WithdrawalCancelView(generics.UpdateAPIView):
+    serializer_class = WithdrawalRequestSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["patch"]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "withdrawal_cancel"
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return WithdrawalRequest.objects.none()
+        return WithdrawalRequest.objects.filter(user=self.request.user)
+
+    @transaction.atomic
+    def patch(self, request, *args, **kwargs):
+        # Same lock order as approve and reject: withdrawal first, then wallet.
+        # If an admin decides at the same moment, whoever locks second sees a
+        # non-pending request and gets a 400.
+        withdrawal = get_object_or_404(
+            self.get_queryset().select_for_update(of=("self",)),
+            pk=kwargs["pk"],
+        )
+
+        if withdrawal.status != WithdrawalStatus.PENDING:
+            return Response(
+                {"detail": "Only pending withdrawals can be cancelled."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        wallet = get_object_or_404(
+            PointWallet.objects.select_for_update(), user=request.user
+        )
+
+        if wallet.locked_points < withdrawal.points:
+            logger.error(
+                "Withdrawal cancel blocked: locked points below request "
+                "withdrawal_id=%s user_id=%s locked=%s requested=%s",
+                withdrawal.pk,
+                request.user.pk,
+                wallet.locked_points,
+                withdrawal.points,
+            )
+            return Response(
+                {
+                    "detail": "Your wallet does not hold enough locked points for this withdrawal."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # locked_points -> available_points
+        unlock_points(wallet, withdrawal.points)
+
+        create_point_transaction(
+            wallet=wallet,
+            points=withdrawal.points,
+            transaction_type=TransactionType.UNLOCK,
+            withdrawal_request=withdrawal,
+        )
+
+        withdrawal.status = WithdrawalStatus.CANCELLED
+        withdrawal.save(update_fields=["status", "updated_at"])
+
+        logger.info(
+            "Withdrawal cancelled by owner user_id=%s withdrawal_id=%s points=%s",
+            request.user.pk,
+            withdrawal.pk,
+            withdrawal.points,
+        )
+
+        return Response(self.get_serializer(withdrawal).data, status=status.HTTP_200_OK)
 
 
 # WithdrawalApproveView handles the approval of pending withdrawal requests by admins.

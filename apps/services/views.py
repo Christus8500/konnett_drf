@@ -213,8 +213,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ),
 )
 class ListCreateServiceView(ServiceReadResponseMixin, generics.ListCreateAPIView):
-    queryset = Service.objects.filter(provider__user__is_active=True).select_related(
-        "provider", "category"
+    queryset = (
+        Service.objects.filter(provider__user__is_active=True)
+        .select_related("provider", "category")
+        .annotate(provider_average_rating=F("provider__average_rating"))
     )
     filter_backends = [
         DjangoFilterBackend,
@@ -223,7 +225,7 @@ class ListCreateServiceView(ServiceReadResponseMixin, generics.ListCreateAPIView
     ]
     filterset_class = ServiceFilter
     search_fields = ["title", "description"]
-    ordering_fields = ["minimum_points", "created_at"]
+    ordering_fields = ["minimum_points", "created_at", "provider_average_rating"]
 
     def get_serializer_class(self):
         if self.request.method == "GET":

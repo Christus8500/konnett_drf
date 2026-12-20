@@ -12,7 +12,12 @@ from apps.core.constants import MAX_JOB_REQUEST_IMAGES, MINIMUM_JOB_POINTS
 from apps.core.validators import validate_image
 from apps.core.models import Address
 from apps.core.serializers import AddressSerializer
-from apps.core.choices import DisputeSource, JobOfferStatus, JobDisputeDecision
+from apps.core.choices import (
+    DisputeSource,
+    JobOfferStatus,
+    JobDisputeDecision,
+    JobRequestStatus,
+)
 
 from apps.providers.models import ProviderProfile
 
@@ -38,6 +43,68 @@ class JobRequestImageSerializer(serializers.ModelSerializer):
         model = JobRequestImage
         fields = ["id", "image"]
         read_only_fields = ["id"]
+
+
+# --------------------------------------------------------------------------
+# Shared helpers
+# --------------------------------------------------------------------------
+class JobCardLocationSerializer(serializers.ModelSerializer):
+    """Area only: no street, coordinates or address id."""
+
+    class Meta:
+        model = Address
+        fields = ["city", "state"]
+        read_only_fields = fields
+
+
+class ThumbnailMethodMixin:
+    # First uploaded request image. Needs the view to prefetch
+    # job_request_images ordered by created_at (the views do).
+
+    @extend_schema_field(JobRequestImageSerializer(allow_null=True))
+    def get_thumbnail(self, job):
+        images = list(job.job_request_images.all())
+        if not images:
+            return None
+        return JobRequestImageSerializer(images[0], context=self.context).data
+
+
+class DisputeSummaryMixin(serializers.Serializer):
+    # dispute_id / dispute_source / dispute_decision.
+    # All three are null when the job has no dispute. dispute_decision is also
+    # null while the dispute is unresolved (the model stores "" for that).
+    # Open dispute = dispute_id != null and dispute_decision == null.
+
+    dispute_id = serializers.UUIDField(
+        source="dispute.id", read_only=True, allow_null=True
+    )
+    dispute_source = serializers.ChoiceField(
+        source="dispute.source",
+        choices=DisputeSource.choices,
+        read_only=True,
+        allow_null=True,
+    )
+    dispute_decision = serializers.SerializerMethodField()
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=JobDisputeDecision.choices, allow_null=True)
+    )
+    def get_dispute_decision(self, job):
+        # A reverse OneToOne that does not exist raises an AttributeError
+        # subclass, so getattr's default handles "no dispute".
+        dispute = getattr(job, "dispute", None)
+        return (dispute.decision or None) if dispute else None
+
+
+AUTO_RELEASE_HELP = (
+    "For AWAITING_CONFIRMATION jobs: when payment is released automatically and "
+    "disputes stop being accepted. Null if the job has no deadline."
+)
+EARNING_HELP = (
+    "Points credited to the provider after the platform fee. Null until the "
+    "provider has been paid (job confirmed, or a dispute resolved with "
+    "release_points or partial_pay)."
+)
 
 
 class JobRatingSerializer(serializers.Serializer):
@@ -127,8 +194,59 @@ class JobRequestOfferSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = JobRequestOffer
-        fields = ["id", "provider", "status", "job", "job_id", "job_status"]
+        fields = [
+            "id",
+            "provider",
+            "status",
+            "created_at",
+            "job",
+            "job_id",
+            "job_status",
+        ]
         read_only_fields = fields
+
+
+class ProviderOfferListSerializer(serializers.ModelSerializer):
+    """One of the provider's own offers, with enough of the job to draw a card."""
+
+    job = serializers.CharField(source="job.title", read_only=True)
+    job_id = serializers.UUIDField(read_only=True)
+    job_status = serializers.ChoiceField(
+        source="job.status", choices=JobRequestStatus.choices, read_only=True
+    )
+    points_amount = serializers.IntegerField(source="job.points_amount", read_only=True)
+    category = serializers.StringRelatedField(source="job.category")
+    primary_location = JobCardLocationSerializer(
+        source="job.primary_location", read_only=True
+    )
+    deadline = serializers.DateTimeField(
+        source="job.deadline", read_only=True, allow_null=True
+    )
+    thumbnail = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobRequestOffer
+        fields = [
+            "id",
+            "status",
+            "created_at",
+            "job_id",
+            "job",
+            "job_status",
+            "points_amount",
+            "category",
+            "primary_location",
+            "thumbnail",
+            "deadline",
+        ]
+        read_only_fields = fields
+
+    @extend_schema_field(JobRequestImageSerializer(allow_null=True))
+    def get_thumbnail(self, offer):
+        images = list(offer.job.job_request_images.all())  # prefetched
+        if not images:
+            return None
+        return JobRequestImageSerializer(images[0], context=self.context).data
 
 
 class JobDisputeSerializer(serializers.ModelSerializer):
@@ -583,68 +701,6 @@ class JobRequestWriteSerializer(serializers.ModelSerializer):
             secondary_location=secondary_location,
             **validated_data,
         )
-
-
-# --------------------------------------------------------------------------
-# Shared helpers
-# --------------------------------------------------------------------------
-class JobCardLocationSerializer(serializers.ModelSerializer):
-    """Area only: no street, coordinates or address id."""
-
-    class Meta:
-        model = Address
-        fields = ["city", "state"]
-        read_only_fields = fields
-
-
-class ThumbnailMethodMixin:
-    # First uploaded request image. Needs the view to prefetch
-    # job_request_images ordered by created_at (the views do).
-
-    @extend_schema_field(JobRequestImageSerializer(allow_null=True))
-    def get_thumbnail(self, job):
-        images = list(job.job_request_images.all())
-        if not images:
-            return None
-        return JobRequestImageSerializer(images[0], context=self.context).data
-
-
-class DisputeSummaryMixin(serializers.Serializer):
-    # dispute_id / dispute_source / dispute_decision.
-    # All three are null when the job has no dispute. dispute_decision is also
-    # null while the dispute is unresolved (the model stores "" for that).
-    # Open dispute = dispute_id != null and dispute_decision == null.
-
-    dispute_id = serializers.UUIDField(
-        source="dispute.id", read_only=True, allow_null=True
-    )
-    dispute_source = serializers.ChoiceField(
-        source="dispute.source",
-        choices=DisputeSource.choices,
-        read_only=True,
-        allow_null=True,
-    )
-    dispute_decision = serializers.SerializerMethodField()
-
-    @extend_schema_field(
-        serializers.ChoiceField(choices=JobDisputeDecision.choices, allow_null=True)
-    )
-    def get_dispute_decision(self, job):
-        # A reverse OneToOne that does not exist raises an AttributeError
-        # subclass, so getattr's default handles "no dispute".
-        dispute = getattr(job, "dispute", None)
-        return (dispute.decision or None) if dispute else None
-
-
-AUTO_RELEASE_HELP = (
-    "For AWAITING_CONFIRMATION jobs: when payment is released automatically and "
-    "disputes stop being accepted. Null if the job has no deadline."
-)
-EARNING_HELP = (
-    "Points credited to the provider after the platform fee. Null until the "
-    "provider has been paid (job confirmed, or a dispute resolved with "
-    "release_points or partial_pay)."
-)
 
 
 # --------------------------------------------------------------------------

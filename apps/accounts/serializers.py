@@ -144,12 +144,22 @@ class LoginSerializer(serializers.Serializer):
         return attrs
 
 
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField(write_only=True)
+    all_devices = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text="True signs the user out everywhere, not only on this device.",
+    )
+
+
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = (
             "id",
             "email",
+            "email_verified",
             "phone_number",
             "first_name",
             "last_name",
@@ -256,9 +266,6 @@ USER_FIELDS = [
     "bank_name",
     "current_password",
 ]
-
-
-
 
 
 class LoginResponseSerializer(serializers.Serializer):
@@ -389,7 +396,9 @@ class EmailChangeConfirmSerializer(serializers.Serializer):
 
 # ---------- Account Deletion ----------
 class DeletionBlockerSerializer(serializers.Serializer):
-    code = serializers.ChoiceField(choices=["active_jobs", "unpaid_withdrawals"])
+    code = serializers.ChoiceField(
+        choices=["active_jobs", "pending_withdrawal", "approved_withdrawal"]
+    )
     message = serializers.CharField()
 
 

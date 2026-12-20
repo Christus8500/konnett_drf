@@ -1,7 +1,7 @@
 import logging
 
 from django.db import transaction
-from django.db.models import F, Q, Prefetch, Count, OuterRef, Subquery
+from django.db.models import F, Q, Case, IntegerField, Prefetch, Count, OuterRef, Subquery, When
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 
@@ -80,6 +80,7 @@ from apps.jobs.serializers import (
     ProviderBrowseJobListSerializer,
     ProviderJobDetailSerializer,
     ProviderJobListSerializer,
+    ProviderOfferListSerializer,
     ProviderRatingSerializer,
     JobProgressUpdateSerializer,
     ProviderDisputeResponseSerializer,
@@ -924,9 +925,15 @@ class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
     get=extend_schema(
         tags=["Offers"],
         summary="List my offers (provider)",
-        description="The verified provider's own offers across all jobs. Paginated.",
+        description=(
+            "The verified provider's own offers across all jobs, each with a "
+            "job card (title, points, category, area, thumbnail, deadline). "
+            "Order: pending, accepted, rejected, withdrawn; newest first within "
+            "each. Filter with `status`. `ordering`: `created_at` (prefix with "
+            "`-` for descending), which replaces the default order. Paginated."
+        ),
         responses={
-            200: JobRequestOfferSerializer,
+            200: ProviderOfferListSerializer,
             401: UNAUTHORIZED,
             403: NOT_ALLOWED,
             429: THROTTLED,
@@ -934,29 +941,37 @@ class JobOfferView(JobRequestMixin, generics.ListCreateAPIView):
     ),
 )
 class ProviderOfferListView(generics.ListAPIView):
-    """
-    /jobs/provider/offers/
-
-    GET only: a verified provider lists every offer they have made.
-    """
-
-    serializer_class = JobRequestOfferSerializer
+    serializer_class = ProviderOfferListSerializer
     permission_classes = [IsVerifiedProvider]
     throttle_classes = [UserRateThrottle]
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filterset_fields = ["status"]
+    ordering_fields = ["created_at"]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return JobRequestOffer.objects.none()
 
         provider = self.request.user.provider_profile
-
-        logger.debug("Listing own offers provider_id=%s", provider.pk)
-
-        # Pending offers sort first (per the original ordering), newest first within each status.
         return (
             JobRequestOffer.objects.filter(provider=provider)
-            .select_related("provider", "job__customer")
-            .order_by("status", "-created_at")
+            .select_related("job__category", "job__primary_location")
+            .prefetch_related(
+                Prefetch(
+                    "job__job_request_images",
+                    queryset=JobRequestImage.objects.order_by("created_at"),
+                )
+            )
+            .annotate(
+                status_rank=Case(
+                    When(status=JobOfferStatus.PENDING, then=0),
+                    When(status=JobOfferStatus.ACCEPTED, then=1),
+                    When(status=JobOfferStatus.REJECTED, then=2),
+                    default=3,
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("status_rank", "-created_at")
         )
 
 

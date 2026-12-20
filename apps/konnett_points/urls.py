@@ -9,6 +9,7 @@ from apps.konnett_points.views import (
     UserTransactionView,
     PointPurchaseView,
     PointPurchaseVerificationView,
+    WithdrawalCancelView,
     WithdrawalRequestListCreateView,
     WithdrawalRequestRetrieveView,
     WithdrawalApproveView,
@@ -73,6 +74,11 @@ urlpatterns = [
         "withdrawals/<uuid:pk>/reject/",
         WithdrawalRejectView.as_view(),
         name="withdrawal-reject",
+    ),
+    path(
+        "withdrawals/<uuid:pk>/cancel/",
+        WithdrawalCancelView.as_view(),
+        name="withdrawal-cancel",
     ),
     # Approved withdrawals: the specific "paid" route goes BEFORE the router include
     path(

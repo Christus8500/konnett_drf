@@ -21,6 +21,12 @@ from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -56,6 +62,7 @@ from apps.accounts.serializers import (
     AccountRestoreSerializer,
     ErrorResponseSerializer,
     LoginResponseSerializer,
+    LogoutSerializer,
     MessageResponseSerializer,
     RegisterResponseSerializer,
     RegisterSerializer,
@@ -341,6 +348,49 @@ class LoginView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+@extend_schema(
+    tags=["Auth"],
+    summary="Log out",
+    description=(
+        "Revokes the refresh token (or all of the user's refresh tokens when "
+        "`all_devices` is true). Needs no access token. Always answers 200 for "
+        "a well-formed request, even if the token was already expired or "
+        "revoked. Discard both tokens on the device afterwards. The access "
+        "token stays valid until it expires (30 minutes)."
+    ),
+    request=LogoutSerializer,
+    responses={
+        200: detail_response("Logged out."),
+        400: VALIDATION_ERROR,
+        429: THROTTLED,
+    },
+)
+class LogoutView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []  # an expired access token must not block logout
+    http_method_names = ["post"]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "logout"
+
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            token = RefreshToken(serializer.validated_data["refresh"])
+        except TokenError:
+            return Response({"detail": "Logged out."}, status=status.HTTP_200_OK)
+
+        if serializer.validated_data["all_devices"]:
+            user_id = token.get(api_settings.USER_ID_CLAIM)
+            for outstanding in OutstandingToken.objects.filter(user_id=user_id):
+                BlacklistedToken.objects.get_or_create(token=outstanding)
+        else:
+            token.blacklist()
+
+        return Response({"detail": "Logged out."}, status=status.HTTP_200_OK)
 
 
 @extend_schema(

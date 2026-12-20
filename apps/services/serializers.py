@@ -24,6 +24,25 @@ class ServiceReadSerializer(serializers.ModelSerializer):
     provider_image = serializers.ImageField(
         source="provider.profile_image", read_only=True
     )
+    provider_business_name = serializers.CharField(
+        source="provider.business_name",
+        read_only=True,
+        help_text="May be empty. Fall back to provider_name.",
+    )
+    provider_average_rating = serializers.DecimalField(
+        source="provider.average_rating",
+        max_digits=3,
+        decimal_places=2,
+        coerce_to_string=False,
+        read_only=True,
+        help_text="0 to 5. A JSON number, not a string.",
+    )
+    provider_ratings_count = serializers.IntegerField(
+        source="provider.ratings_count", read_only=True
+    )
+    provider_is_verified = serializers.BooleanField(
+        source="provider.is_verified", read_only=True
+    )
 
     category = InlineCategorySerializer(read_only=True)
 
@@ -34,6 +53,10 @@ class ServiceReadSerializer(serializers.ModelSerializer):
             "provider_id",
             "provider_name",
             "provider_image",
+            "provider_business_name",
+            "provider_average_rating",
+            "provider_ratings_count",
+            "provider_is_verified",
             "category",
             "title",
             "description",

@@ -312,6 +312,8 @@ REST_FRAMEWORK = {
         "job_progress": "30/hour",
         "account_deletion": "3/hour",
         "account_restore": "5/hour",
+        "logout": "30/min",
+        "withdrawal_cancel": "10/hour",
     },
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_FILTER_BACKENDS": [

@@ -9,6 +9,7 @@ Flow
   day 30   -> anonymize_account(user_id)          (Celery, daily)
 
 """
+
 import logging
 from datetime import timedelta
 
@@ -57,7 +58,6 @@ ACTIVE_JOB_STATUSES = [
     JobRequestStatus.AWAITING_CONFIRMATION,
     JobRequestStatus.DISPUTED,
 ]
-UNPAID_WITHDRAWAL_STATUSES = [WithdrawalStatus.PENDING, WithdrawalStatus.APPROVED]
 
 
 class DeletionBlocked(Exception):
@@ -127,16 +127,28 @@ def get_deletion_blockers(user):
             }
         )
 
-    unpaid = WithdrawalRequest.objects.filter(
-        user=user, status__in=UNPAID_WITHDRAWAL_STATUSES
-    ).count()
-    if unpaid:
+    if WithdrawalRequest.objects.filter(
+        user=user, status=WithdrawalStatus.PENDING
+    ).exists():
         blockers.append(
             {
-                "code": "unpaid_withdrawals",
+                "code": "pending_withdrawal",
                 "message": (
-                    "You have a withdrawal request that has not been paid yet. "
-                    "Wait until it is paid or rejected before deleting your account."
+                    "You have a withdrawal request that is still pending. "
+                    "Cancel it from your withdrawals, or wait until it has "
+                    "been processed, before deleting your account."
+                ),
+            }
+        )
+    if WithdrawalRequest.objects.filter(
+        user=user, status=WithdrawalStatus.APPROVED
+    ).exists():
+        blockers.append(
+            {
+                "code": "approved_withdrawal",
+                "message": (
+                    "You have an approved withdrawal that has not been paid "
+                    "yet. Wait until it is paid before deleting your account."
                 ),
             }
         )
@@ -181,7 +193,9 @@ def build_deletion_preview(user):
         if customer
         else 0
     )
-    has_services = Service.objects.filter(provider=provider).exists() if provider else False
+    has_services = (
+        Service.objects.filter(provider=provider).exists() if provider else False
+    )
 
     blockers = get_deletion_blockers(user)
     can_withdraw_first = available >= MINIMUM_WITHDRAW_POINTS
@@ -585,9 +599,7 @@ def anonymize_account(user_id):
         )
 
         for storage, name in files_to_delete:
-            transaction.on_commit(
-                lambda s=storage, n=name: s.delete(n), robust=True
-            )
+            transaction.on_commit(lambda s=storage, n=name: s.delete(n), robust=True)
 
     logger.info(
         "Account anonymized user_id=%s forfeited_points=%s files=%s",

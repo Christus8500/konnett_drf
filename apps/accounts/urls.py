@@ -6,6 +6,7 @@ from apps.accounts.views import (
     AccountDeletionRequestView,
     AccountRestoreView,
     AccountsTokenRefreshView,
+    LogoutView,
     RegisterView,
     LoginView,
     ResendEmailVerification,
@@ -27,6 +28,7 @@ urlpatterns = [
     path("", include(router.urls)),
     path("register/", RegisterView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
     path("me/", UserView.as_view(), name="me"),
     path(
         "me/deletion-preview/",
