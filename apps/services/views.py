@@ -1,7 +1,7 @@
 import logging
 
 from django.conf import settings
-from django.db.models import ProtectedError
+from django.db.models import F, ProtectedError
 
 from django_filters.rest_framework import DjangoFilterBackend
 

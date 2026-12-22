@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ app_name }}{% endblock %} | {{ app_name }}</title>
+<meta name="robots" content="index,follow">
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #ffffff; --ink: #16231f; --muted: #5b6b66;
+    --line: #d9e1de; --brand: #0f6b4f; --focus: #1b6ef3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1513; --card: #16201d; --ink: #e8f0ed; --muted: #9db0aa;
+      --line: #2a3a35; --brand: #3fb98c; --focus: #7aa7ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 28px; padding-bottom: 8px; }
+  .brand { font-weight: 700; font-size: 1.15rem; color: var(--brand); margin: 0 0 12px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .92rem; }
+  nav a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+  nav a:hover, nav a[aria-current="page"] { color: var(--brand); text-decoration: underline; }
+  a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  main {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 28px 24px; margin-top: 16px; margin-bottom: 24px;
+  }
+  h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 30px 0 8px; }
+  h3 { font-size: 1rem; margin: 18px 0 4px; }
+  p, li { color: var(--ink); }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  .meta { color: var(--muted); font-size: .92rem; margin-bottom: 22px; }
+  .note {
+    border-left: 4px solid var(--brand); background: var(--bg);
+    padding: 10px 14px; border-radius: 6px; margin: 14px 0;
+  }
+  main a { color: var(--brand); }
+  footer { color: var(--muted); font-size: .85rem; padding-bottom: 36px; }
+</style>
+</head>
+<body>
+<header>
+  <p class="brand">{{ app_name }}</p>
+  <nav aria-label="Legal">
+    <a href="{{ terms_url }}"{% if page == "terms" %} aria-current="page"{% endif %}>Terms of Service</a>
+    <a href="{{ privacy_url }}"{% if page == "privacy" %} aria-current="page"{% endif %}>Privacy Policy</a>
+    <a href="{{ delete_account_url }}"{% if page == "delete" %} aria-current="page"{% endif %}>Delete your account</a>
+  </nav>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>
+  <p>{{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}{% if support_email %} &middot; <a href="mailto:{{ support_email }}">{{ support_email }}</a>{% endif %}</p>
+</footer>
+</body>
+</html>

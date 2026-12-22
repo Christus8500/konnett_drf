@@ -54,6 +54,7 @@ from apps.accounts.deletion import (
     restore_account,
 )
 from apps.accounts.serializers import (
+    AcceptTermsSerializer,
     AccountDeletionBlockedSerializer,
     AccountDeletionPreviewSerializer,
     AccountDeletionRequestSerializer,
@@ -189,7 +190,7 @@ class UserViewSet(
     summary="Register a new user",
     description=(
         "Creates a user, returns JWT tokens, and queues an account "
-        "verification email."
+        "verification email. `accept_terms` must be true."
     ),
     request=RegisterSerializer,
     responses={
@@ -247,6 +248,40 @@ class RegisterView(generics.CreateAPIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+@extend_schema(
+    tags=["Auth"],
+    summary="Accept the current terms",
+    description=(
+        "Records that the signed-in user accepts the current Terms of Service "
+        "and Privacy Policy. Call it when `user.terms_version` differs from "
+        "`legal.terms_version` in the config (existing users, or after the "
+        "terms changed). Returns the updated user."
+    ),
+    request=AcceptTermsSerializer,
+    responses={
+        200: UserSerializer,
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        429: THROTTLED,
+    },
+)
+class AcceptTermsView(APIView):
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["post"]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "accept_terms"
+
+    def post(self, request):
+        serializer = AcceptTermsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = request.user
+        user.terms_accepted_at = timezone.now()
+        user.terms_version = serializer.validated_data["terms_version"]
+        user.save(update_fields=["terms_accepted_at", "terms_version", "updated_at"])
+        return Response(UserSerializer(user).data)
 
 
 @extend_schema(
@@ -320,7 +355,7 @@ class LoginView(APIView):
                 response=AccountPendingDeletionSerializer,
                 description=(
                     "The credentials are correct but the account is scheduled for "
-                    "deletion. Offer the user `POST /api/accounts/restore/`."
+                    "deletion. Offer the user `POST /api/v1/accounts/restore/`."
                 ),
             ),
         },
@@ -824,8 +859,8 @@ class AccountDeletionRequestView(APIView):
             "withdrawn, all sessions are signed out and a confirmation email is "
             "sent. After `deletion_scheduled_for` the account is anonymized and "
             "any wallet balance is forfeited. Until then the user can restore "
-            "it with `POST /api/accounts/restore/`. Call "
-            "`GET /api/accounts/me/deletion-preview/` first. Cancelled jobs and "
+            "it with `POST /api/v1/accounts/restore/`. Call "
+            "`GET /api/v1/accounts/me/deletion-preview/` first. Cancelled jobs and "
             "withdrawn offers are not brought back by a restore."
         ),
         request=AccountDeletionRequestSerializer,

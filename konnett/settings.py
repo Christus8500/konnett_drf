@@ -145,10 +145,6 @@ CELERY_TIMEZONE = "UTC"
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 min hard limit per task
 
-# TODO:
-# Check if this beat schedule is correct
-# Or maybe you necessarily need this
-# CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 CELERY_BEAT_SCHEDULE = {
     "check-pending-emails-every-minute": {
         "task": "apps.mails.tasks.process_pending_emails",
@@ -222,12 +218,6 @@ LOGGING = {
 }
 
 
-# -- WEBHOOK ---
-PAYMENT_WEBHOOK_SECRET = os.getenv("PAYMENT_WEBHOOK_SECRET")
-# use your provider's header name
-PAYMENT_WEBHOOK_SIGNATURE_HEADER = "x-signature"
-
-
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
@@ -273,22 +263,6 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-PASSWORD_RESET_TIMEOUT = 60 * 60 * 24
-# `PASSWORD_RESET_TIMEOUT` is global. Django's default is 3 days.
-# 24 hours is a reasonable compromise because email verification link shares the same setting.
-# Lowering it shortens verification links too.
-EMAIL_CHANGE_TIMEOUT = 60 * 60 * 24  # seconds; used by our own signed token
-
-# Dedicated salt, so rotating SECRET_KEY doesn't change every reviewer label.
-# Generate once, keep it in your environment, and don't change it afterwards.
-REVIEWER_LABEL_SALT = os.getenv("REVIEWER_LABEL_SALT")
-
-BANK_CHANGE_COOLDOWN_HOURS = 24
-BANK_COOLDOWN_ON_FIRST_SETUP = False
-
-SILKY_AUTHENTICATION = True   # visitor must be logged in
-SILKY_AUTHORISATION = True    # and must be staff
-
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -314,6 +288,8 @@ REST_FRAMEWORK = {
         "account_restore": "5/hour",
         "logout": "30/min",
         "withdrawal_cancel": "10/hour",
+        "config": "600/hour",
+        "accept_terms": "10/hour",
     },
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_FILTER_BACKENDS": [
@@ -328,6 +304,48 @@ REST_FRAMEWORK = {
     "NUM_PROXIES": 1,
 }
 
+LEGAL_COMPANY_NAME = os.environ.get("LEGAL_COMPANY_NAME", "Konnett")
+LEGAL_ADDRESS = os.environ.get("LEGAL_ADDRESS", "")
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", DEFAULT_FROM_EMAIL)
+
+# TODO (Ask what bumping this means)
+# Bump this (use the date) whenever the terms or privacy policy change in a
+# way users must accept again. The effective date shown on the pages is
+# read from it, so keep it an ISO date: "2026-12-21".
+TERMS_VERSION = os.environ.get("TERMS_VERSION", "2026-12-21")
+
+
+# Force-update gate in the app: versions below MIN are told to update.
+APP_MIN_SUPPORTED_VERSION = os.environ.get("APP_MIN_SUPPORTED_VERSION", "1.0.0")
+APP_LATEST_VERSION = os.environ.get("APP_LATEST_VERSION", "1.0.0")
+ANDROID_STORE_URL = os.environ.get("ANDROID_STORE_URL", "")
+IOS_STORE_URL = os.environ.get("IOS_STORE_URL", "")
+
+# `PASSWORD_RESET_TIMEOUT` is global. Django's default is 3 days.
+# 24 hours is a reasonable compromise because email verification link shares the same setting.
+# Lowering it shortens verification links too.
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24
+EMAIL_CHANGE_TIMEOUT = 60 * 60 * 24  # seconds; used by our own signed token
+
+# Dedicated salt, so rotating SECRET_KEY doesn't change every reviewer label.
+# Generate once, keep it in your environment, and don't change it afterwards.
+REVIEWER_LABEL_SALT = os.getenv("REVIEWER_LABEL_SALT")
+
+BANK_CHANGE_COOLDOWN_HOURS = 24
+BANK_COOLDOWN_ON_FIRST_SETUP = False
+
+SILKY_AUTHENTICATION = True  # visitor must be logged in
+SILKY_AUTHORISATION = True  # and must be staff
+
+
+# -- WEBHOOK ---
+PAYMENT_CURRENCY = "NGN"
+FLUTTERWAVE_PUBLIC_KEY = os.environ.get("FLUTTERWAVE_PUBLIC_KEY", "")
+FLUTTERWAVE_SECRET_KEY = os.getenv("FLUTTERWAVE_SECRET_KEY")
+# use your provider's header name
+PAYMENT_WEBHOOK_SIGNATURE_HEADER = "x-signature"
+
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
@@ -340,7 +358,6 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "A service marketplace platform that connects customers with service providers for various services.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    # OTHER SETTINGS
     "ENUM_ADD_EXPLICIT_BLANK_NULL_CHOICE": False,
     "ENUM_NAME_OVERRIDES": {
         "ProviderVerificationStatusEnum": "apps.core.choices.ProviderVerificationStatus.choices",

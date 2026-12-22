@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -45,6 +46,13 @@ class RegisterSerializer(serializers.ModelSerializer):
             (UserRole.PROVIDER, "Provider"),
         ],
     )
+    accept_terms = serializers.BooleanField(
+        write_only=True,
+        help_text=(
+            "Must be true: the user accepts the Terms of Service and the "
+            "Privacy Policy (links in GET /api/v1/config/)."
+        ),
+    )
 
     class Meta:
         model = User
@@ -57,6 +65,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "role",
             "password",
             "confirm_password",
+            "accept_terms",
         ]
         extra_kwargs = {
             "id": {"read_only": True},
@@ -72,6 +81,13 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Phone number already exists.")
         return value
 
+    def validate_accept_terms(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "You must accept the Terms of Service and Privacy Policy to register."
+            )
+        return value
+
     def validate(self, attrs):
         if attrs["password"] != attrs["confirm_password"]:
             raise serializers.ValidationError(
@@ -83,13 +99,31 @@ class RegisterSerializer(serializers.ModelSerializer):
     # Finally, returning the created user instance.
     def create(self, validated_data):
         validated_data.pop("confirm_password")
+        validated_data.pop("accept_terms")
         password = validated_data.pop("password")
 
-        user = User(**validated_data)
+        user = User(
+            **validated_data,
+            terms_accepted_at=timezone.now(),
+            terms_version=settings.TERMS_VERSION,
+        )
         user.set_password(password)
         user.save()
 
         return user
+
+
+class AcceptTermsSerializer(serializers.Serializer):
+    terms_version = serializers.CharField(
+        help_text="The version being accepted (from GET /api/v1/config/)."
+    )
+
+    def validate_terms_version(self, value):
+        if value != settings.TERMS_VERSION:
+            raise serializers.ValidationError(
+                "These terms have been updated. Reload and try again."
+            )
+        return value
 
 
 class AccountPendingDeletion(APIException):
@@ -166,6 +200,8 @@ class UserSerializer(serializers.ModelSerializer):
             "role",
             "is_staff",
             "is_active",
+            "terms_version",
+            "terms_accepted_at",
         )
         read_only_fields = fields
 

@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import SimpleRouter
 
 from apps.accounts.views import (
+    AcceptTermsView,
     AccountDeletionPreviewView,
     AccountDeletionRequestView,
     AccountRestoreView,
@@ -27,6 +28,7 @@ router.register("users", UserViewSet, basename="user")
 urlpatterns = [
     path("", include(router.urls)),
     path("register/", RegisterView.as_view(), name="register"),
+    path("terms/accept/", AcceptTermsView.as_view(), name="accept-terms"),
     path("login/", LoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("me/", UserView.as_view(), name="me"),

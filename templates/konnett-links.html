@@ -122,7 +122,7 @@ async function verifyEmail() {
   if (!uid || !token) return view("err", "This link is incomplete", "Open the link from your email again.");
   loading("Verifying your email…");
   try {
-    const res = await fetch(API_BASE + "/api/accounts/verify-email/?uid=" + encodeURIComponent(uid) + "&token=" + encodeURIComponent(token));
+    const res = await fetch(API_BASE + "/api/v1/accounts/verify-email/?uid=" + encodeURIComponent(uid) + "&token=" + encodeURIComponent(token));
     if (res.ok) return view("ok", "Email verified", "Your email address is confirmed. Open the Konnett app to continue.");
     const e = await readError(res);
     view("err", "We couldn't verify your email", e.message || firstFieldMessage(e.fields) || "The link may have expired. Request a new one in the app.");
@@ -135,7 +135,7 @@ async function confirmEmailChange() {
   if (!token) return view("err", "This link is incomplete", "Open the link from your email again.");
   loading("Confirming your new email…");
   try {
-    const res = await fetch(API_BASE + "/api/accounts/email-change/confirm/", {
+    const res = await fetch(API_BASE + "/api/v1/accounts/email-change/confirm/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token })
@@ -171,7 +171,7 @@ function resetPasswordForm() {
     const btn = document.getElementById("go");
     btn.disabled = true; btn.textContent = "Saving…";
     try {
-      const res = await fetch(API_BASE + "/api/accounts/password-reset/confirm/", {
+      const res = await fetch(API_BASE + "/api/v1/accounts/password-reset/confirm/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uid, token, new_password: np, confirm_password: cp })

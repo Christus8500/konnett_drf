@@ -82,11 +82,11 @@ def file_upload_schemas(result, generator, request, public):
     }
 
     # 3. Upload endpoints take multipart only.
-    multipart_only("/api/jobs/", "post")
-    multipart_only("/api/jobs/{id}/", "patch")
-    multipart_only("/api/jobs/{id}/completion-images/", "post")
-    multipart_only("/api/jobs/{id}/images/", "post", "JobRequestImageUpload")
-    multipart_only("/api/jobs/{id}/progress/", "post", "JobProgressUpdateUpload")
-    multipart_only("/api/providers/verification/", "patch")
+    multipart_only("/api/v1/jobs/", "post")
+    multipart_only("/api/v1/jobs/{id}/", "patch")
+    multipart_only("/api/v1/jobs/{id}/completion-images/", "post")
+    multipart_only("/api/v1/jobs/{id}/images/", "post", "JobRequestImageUpload")
+    multipart_only("/api/v1/jobs/{id}/progress/", "post", "JobProgressUpdateUpload")
+    multipart_only("/api/v1/providers/verification/", "patch")
 
     return result

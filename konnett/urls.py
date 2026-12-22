@@ -15,59 +15,47 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
-from django.contrib import admin
-from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.contrib import admin
+from django.urls import include, path
 from django.views.generic import TemplateView
-
+from drf_spectacular.views import (
+    SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView,
+)
 from rest_framework.permissions import IsAdminUser
 
-# ! SIMPLEJWT
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
-from drf_spectacular.views import (
-    SpectacularAPIView,
-    SpectacularRedocView,
-    SpectacularSwaggerView,
-)
+from apps.core.views import AppConfigView, LegalPageView
+
+api_v1 = [
+    path("accounts/", include("apps.accounts.urls")),
+    path("customers/", include("apps.customers.urls")),
+    path("providers/", include("apps.providers.urls")),
+    path("services/", include("apps.services.urls")),
+    path("jobs/", include("apps.jobs.urls")),
+    path("konnett_points/", include("apps.konnett_points.urls")),
+    path("mails/", include("apps.mails.urls")),
+    path("config/", AppConfigView.as_view(), name="app-config"),
+]
 
 urlpatterns = [
-    # Admin
     path("admin/", admin.site.urls),
-    # App APIs
-    path("api/accounts/", include("apps.accounts.urls")),
-    path("api/customers/", include("apps.customers.urls")),
-    path("api/providers/", include("apps.providers.urls")),
-    path("api/services/", include("apps.services.urls")),
-    path("api/jobs/", include("apps.jobs.urls")),
-    path("api/konnett_points/", include("apps.konnett_points.urls")),
-    path("api/mails/", include("apps.mails.urls")),
-    # Endpoint for API perfomance monitoring
+    path("api/v1/", include(api_v1)),
+    # Endpoint for API performance monitoring (Only accessible to admins, see settings)
     path("silk/", include("silk.urls", namespace="silk")),
-    # API Documentation
-    path(
-        "api/schema/",
-        SpectacularAPIView.as_view(permission_classes=[IsAdminUser]),
-        name="schema",
-    ),
-    # Optional UI for the API schema:
-    path(
-        "api/schema/swagger-ui/",
-        SpectacularSwaggerView.as_view(url_name="schema"),
-        name="swagger-ui",
-    ),
-    path(
-        "api/schema/redoc/",
-        SpectacularRedocView.as_view(url_name="schema"),
-        name="redoc",
-    ),
+    # API documentation(Admins only)
+    path("api/schema/", SpectacularAPIView.as_view(permission_classes=[IsAdminUser]), name="schema"),
+    path("api/schema/swagger-ui/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("api/schema/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    # Public web pages
+    path("legal/terms/", LegalPageView.as_view(template_name="legal/terms.html", page="terms"), name="legal-terms"),
+    path("legal/privacy/", LegalPageView.as_view(template_name="legal/privacy.html", page="privacy"), name="legal-privacy"),
+    path("legal/delete-account/", LegalPageView.as_view(template_name="legal/delete_account.html", page="delete"), name="legal-delete-account"),
 ]
 
 landing = TemplateView.as_view(template_name="konnett-links.html")
 urlpatterns += [
+    path("landing/", landing),
     path("landing/<str:action>", landing),
     path("landing/<str:action>/", landing),
 ]

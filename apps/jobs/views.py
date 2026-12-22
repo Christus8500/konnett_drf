@@ -205,8 +205,8 @@ JOB_DETAIL = PolymorphicProxySerializer(
             "plus the customer's full name). Verified providers get only `pending` "
             "and `open` jobs (card fields, the customer's first name and "
             "`my_offer_status`, their own offer's status or null). Jobs a provider "
-            "was accepted for are at `GET /api/jobs/provider/my-jobs/`. Use "
-            "`GET /api/jobs/{id}/` for the full job. Supports the filter query "
+            "was accepted for are at `GET /api/v1/jobs/provider/my-jobs/`. Use "
+            "`GET /api/v1/jobs/{id}/` for the full job. Supports the filter query "
             "parameters, `search` (title, description) and `ordering` "
             "(`created_at`, `points_amount`). Paginated."
         ),
@@ -226,7 +226,7 @@ JOB_DETAIL = PolymorphicProxySerializer(
             "providers get a reduced view of `pending` and `open` jobs: "
             "area-level locations, the customer's first name and `my_offer` (their "
             "own offer, or null). For a job the provider was accepted for, use "
-            "`GET /api/jobs/provider/my-jobs/{id}/`."
+            "`GET /api/v1/jobs/provider/my-jobs/{id}/`."
         ),
         responses={
             200: JOB_DETAIL,
@@ -292,7 +292,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser]
 
     # Without this, the router's default pk pattern also matches words like
-    # "disputes" in /api/jobs/disputes/ and sends them to this viewset.
+    # "disputes" in /api/v1/jobs/disputes/ and sends them to this viewset.
     lookup_value_regex = "[0-9a-fA-F-]{36}"
 
     filter_backends = [
@@ -568,7 +568,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
             "(`in_progress`, `awaiting_confirmation`, `completed`, `disputed`, "
             "`cancelled`). Does not require the provider to still be verified. "
             "Returns a lightweight card per job; use "
-            "`GET /api/jobs/provider/my-jobs/{id}/` for the full detail. "
+            "`GET /api/v1/jobs/provider/my-jobs/{id}/` for the full detail. "
             "`provider_earning_points` is null until the provider is paid. "
             "`dispute_id` is null when the job has no dispute, and "
             "`dispute_decision` is null until an admin resolves it. Supports the "
@@ -590,7 +590,7 @@ class JobRequestViewSet(JobRequestMixin, viewsets.ModelViewSet):
             "Full detail of a job the authenticated provider was accepted for: "
             "description, full addresses, the customer's full name, request "
             "images, progress updates, completion images, earnings and dispute "
-            "summary. For `pending` and `open` jobs use `GET /api/jobs/{id}/`."
+            "summary. For `pending` and `open` jobs use `GET /api/v1/jobs/{id}/`."
         ),
         responses={
             200: ProviderJobDetailSerializer,
@@ -1815,7 +1815,7 @@ class JobDisputeCreateView(JobRequestMixin, generics.CreateAPIView):
         description=(
             "Admins see all disputes. Customers see disputes on their own jobs. "
             "Providers see disputes on jobs they were accepted for. Open one with "
-            "`GET /api/jobs/disputes/{id}/`. An open dispute has `decision` null. "
+            "`GET /api/v1/jobs/disputes/{id}/`. An open dispute has `decision` null. "
             "`provider_percentage` is set only for `partial_pay`. Filters: "
             "`source`, `decision`, `is_resolved`, `provider_responded`, `job` "
             "(job id), `created_after`, `created_before` (ISO 8601). `search` "

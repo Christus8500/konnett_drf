@@ -49,6 +49,10 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel, UUIDModel):
     bank_name = models.CharField(max_length=255, blank=True, default="")
     bank_details_changed_at = models.DateTimeField(null=True, blank=True)
 
+    # Terms acceptance
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    terms_version = models.CharField(max_length=20, blank=True, default="")
+
     # Account deletion (30-day grace period, then anonymization)
     deletion_requested_at = models.DateTimeField(null=True, blank=True)
     deletion_scheduled_for = models.DateTimeField(null=True, blank=True)

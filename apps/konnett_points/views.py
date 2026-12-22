@@ -297,7 +297,7 @@ class PointPurchaseView(generics.CreateAPIView):
         "payment provider's webhook, usually within seconds, so do not rely on "
         "the SDK's own result. While `status` is `pending`, `purchased_at` is "
         "null. When it becomes `successful`, the wallet has been credited and a "
-        "`purchase` entry exists in `GET /api/konnett_points/transactions/`. "
+        "`purchase` entry exists in `GET /api/v1/konnett_points/transactions/`. "
         "Purchases of other customers return 404."
     ),
     responses={

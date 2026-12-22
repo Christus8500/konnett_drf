@@ -1,0 +1,73 @@
+{% extends "legal/base.html" %}
+{% block title %}Privacy Policy{% endblock %}
+{% block content %}
+<h1>Privacy Policy</h1>
+<p class="meta">Version {{ terms_version }} &middot; Effective {{ effective_date }}</p>
+
+<p>This policy explains what personal data {{ company_name }} ("we", "us") collects when you use the {{ app_name }} app and related services, why we collect it, who sees it, and the choices you have. We process personal data in line with the Nigeria Data Protection Act 2023.</p>
+
+<h2>1. Who is responsible for your data</h2>
+<p>{{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}, is the controller of the personal data described here.{% if support_email %} You can contact us about privacy at <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}</p>
+
+<h2>2. What we collect</h2>
+<ul>
+  <li><strong>Account data:</strong> your name, email address, phone number, role (customer or provider), a hashed password, whether your email is verified, and when you accepted our terms.</li>
+  <li><strong>Profile data:</strong> your profile photo and address (street, city, state and, if you give it, coordinates). Providers also give a business name, a short bio and years of experience.</li>
+  <li><strong>Provider verification:</strong> your ID document, a selfie, and the status and comments from our review.</li>
+  <li><strong>Bank details:</strong> account number, account name and bank name, used to pay your withdrawals.</li>
+  <li><strong>Jobs and services:</strong> job descriptions, photos, locations (including the street address and coordinates you enter), offers, progress updates, completion photos, ratings and comments, and statements made in disputes. Providers also publish service listings.</li>
+  <li><strong>Wallet and payments:</strong> your points balance, transactions, point purchases (amount, reference and status) and withdrawal requests. The card or bank details you use to pay are entered with Flutterwave. We do not receive or store your card number.</li>
+  <li><strong>Messages:</strong> notifications in your in-app inbox and the service emails we send you.</li>
+  <li><strong>Technical data:</strong> IP address, app version, and security and error logs.</li>
+</ul>
+
+<h2>3. How we use it</h2>
+<ul>
+  <li>To create your account, verify your email and keep you signed in.</li>
+  <li>To run the marketplace: show jobs, offers and services, and connect customers and providers.</li>
+  <li>To handle points, payments and withdrawals, and to keep financial records.</li>
+  <li>To verify providers, review disputes and prevent fraud and abuse.</li>
+  <li>To send service emails and in-app messages about your account, jobs and payments. We do not send marketing without your consent.</li>
+  <li>To keep the Service secure and fix problems.</li>
+  <li>To meet legal obligations and respond to lawful requests.</li>
+</ul>
+<p>Our legal bases are: performing our contract with you, meeting legal obligations, our legitimate interests in running a safe marketplace and preventing fraud, and your consent where we ask for it.</p>
+
+<h2>4. Who can see your data</h2>
+<ul>
+  <li><strong>Other users.</strong> Customers see a Provider's name, business name, profile photo, rating, completed jobs and services. A Provider sees the Customer's first name and the city and state of a job before an offer is accepted. After acceptance the Provider sees the Customer's full name and the full job address.</li>
+  <li><strong>Our administrators</strong>, when needed to verify providers, resolve disputes and process payments and withdrawals.</li>
+  <li><strong>Service providers that work for us:</strong> Flutterwave (payments), and our hosting, file storage and email delivery providers. They may only use your data to provide their service to us.</li>
+  <li><strong>Authorities</strong>, where the law requires it.</li>
+</ul>
+<p>We do not sell your personal data.</p>
+
+<h2>5. Transfers outside Nigeria</h2>
+<p>Some of our providers may store or process data outside Nigeria. When that happens we require appropriate safeguards, as the law requires.</p>
+
+<h2>6. How long we keep it</h2>
+<ul>
+  <li>We keep your data while your account is active.</li>
+  <li>When you delete your account, it is deactivated at once. After {{ grace_days }} days we erase or anonymise your personal data: your name, email, phone number, profile photo, saved address, bank details, verification documents, inbox messages and service listings, and the street address and coordinates on your job locations. Your name is replaced with "Deleted User".</li>
+  <li>We keep records of jobs, payments, withdrawals, ratings and disputes, without your personal details, for financial record keeping and to resolve disputes.</li>
+  <li>Technical and security logs are kept for a limited period.</li>
+</ul>
+
+<h2>7. Your rights</h2>
+<p>You can ask to see the data we hold about you, correct it, delete it, restrict or object to how we use it, receive a copy, or withdraw consent you gave us. You can edit most of your data in the app's profile and you can delete your account in the app (see <a href="{{ delete_account_url }}">how to delete your account</a>).{% if support_email %} For anything else, email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %} You also have the right to complain to the Nigeria Data Protection Commission.</p>
+
+<h2>8. Security</h2>
+<p>We protect your data with measures such as encrypted connections, hashed passwords, access controls and limited staff access. No system is completely secure, so please keep your password private.</p>
+
+<h2>9. Children</h2>
+<p>{{ app_name }} is for people aged 18 and over. We do not knowingly collect data from children.</p>
+
+<h2>10. Cookies</h2>
+<p>The web pages we host for email links and legal information do not use advertising or tracking cookies.</p>
+
+<h2>11. Changes</h2>
+<p>We may update this policy. Each version has a version number and effective date at the top. If a change is important, we will ask you to accept the new version in the app.</p>
+
+<h2>12. Contact</h2>
+<p>{{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}.{% if support_email %} Email: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}</p>
+{% endblock %}

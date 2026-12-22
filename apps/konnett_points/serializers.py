@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 
 from rest_framework import serializers
 
-from apps.core.constants import MINIMUM_WITHDRAW_POINTS
+from apps.core.constants import MINIMUM_PURCHASE_AMOUNT, MINIMUM_WITHDRAW_POINTS
 from apps.core.utils import mask_account_number
 
 from apps.konnett_points.models import (
@@ -77,7 +77,9 @@ class PointPurchaseSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {
             "points": {"help_text": "Points purchased, before the platform fee."},
-            "admin_fee_points": {"help_text": "Platform fee taken from the purchased points."},
+            "admin_fee_points": {
+                "help_text": "Platform fee taken from the purchased points."
+            },
             "credited_points": {
                 "help_text": "Points added to the wallet once the payment succeeds (points minus the fee)."
             },
@@ -86,10 +88,11 @@ class PointPurchaseSerializer(serializers.ModelSerializer):
     # validate_money_amount ensures that the money amount is a whole number and meets the minimum requirement.
     def validate_money_amount(self, value):
         if value % 1 != 0:
+            raise serializers.ValidationError("Only whole naira amounts are allowed.")
+        if value < MINIMUM_PURCHASE_AMOUNT:
             raise serializers.ValidationError(
-                "Only whole naira amounts are allowed.")
-        elif value < 100:
-            raise serializers.ValidationError("Minimum amount is 100")
+                f"Minimum amount is {MINIMUM_PURCHASE_AMOUNT}"
+            )
         return value
 
 
@@ -172,11 +175,11 @@ class WithdrawalRequestSerializer(serializers.ModelSerializer):
 class AdminWithdrawalRequestSerializer(serializers.ModelSerializer):
     """For admins paying out: full bank details from the request's snapshot."""
 
-    user_fullname = serializers.CharField(
-        source="user.full_name", read_only=True)
+    user_fullname = serializers.CharField(source="user.full_name", read_only=True)
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_phone_number = serializers.CharField(
-        source="user.phone_number", read_only=True)
+        source="user.phone_number", read_only=True
+    )
     user_role = serializers.CharField(source="user.role", read_only=True)
     processed_by = serializers.StringRelatedField(read_only=True)
 
@@ -218,8 +221,7 @@ class ApprovedWithdrawalRequestSerializer(serializers.ModelSerializer):
 class PlatformFeeEntrySerializer(serializers.ModelSerializer):
     class Meta:
         model = PlatformFeeEntry
-        fields = ["id", "source", "points",
-                  "purchase_id", "job_id", "created_at"]
+        fields = ["id", "source", "points", "purchase_id", "job_id", "created_at"]
         read_only_fields = fields
 
 
@@ -229,8 +231,7 @@ class PointsDetailResponseSerializer(serializers.Serializer):
 
 
 class PaymentWebhookSerializer(serializers.Serializer):
-    txRef = serializers.CharField(
-        help_text="Payment reference of the purchase.")
+    txRef = serializers.CharField(help_text="Payment reference of the purchase.")
     status = serializers.CharField(
         help_text="Provider status, e.g. `successful` or `failed`."
     )

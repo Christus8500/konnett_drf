@@ -1,0 +1,56 @@
+{% extends "legal/base.html" %}
+{% block title %}Delete your account{% endblock %}
+{% block content %}
+<h1>Delete your {{ app_name }} account</h1>
+<p class="meta">Version {{ terms_version }} &middot; Effective {{ effective_date }}</p>
+
+<h2>Delete it in the app</h2>
+<ol>
+  <li>Open the {{ app_name }} app and sign in.</li>
+  <li>Go to <strong>Profile</strong> and choose <strong>Delete account</strong>.</li>
+  <li>Read the summary. It shows your wallet balance, any jobs or offers that will be cancelled, and anything that stops the deletion.</li>
+  <li>Enter your password and confirm.</li>
+</ol>
+
+<div class="note">
+  <p><strong>Withdraw your points first.</strong> Any points left in your wallet when the account is deleted are forfeited and cannot be recovered or refunded. You can withdraw available points of {{ min_withdraw }} or more from the Wallet screen.</p>
+</div>
+
+<h2>What happens next</h2>
+<ul>
+  <li>Your account is deactivated right away and you are signed out on all devices.</li>
+  <li>Your jobs that are pending or open are cancelled, and your pending offers are withdrawn. This cannot be undone.</li>
+  <li>For {{ grace_days }} days you can change your mind: open the app, try to sign in, and choose <strong>Restore account</strong>.</li>
+  <li>After {{ grace_days }} days your account is permanently deleted and your wallet balance is forfeited.</li>
+</ul>
+
+<h2>You cannot delete while</h2>
+<ul>
+  <li>you have a job that is in progress, awaiting confirmation or in dispute, or</li>
+  <li>you have a withdrawal that is pending or approved but not yet paid. You can cancel a pending withdrawal from the Wallet screen.</li>
+</ul>
+
+<h2>What is deleted and what is kept</h2>
+<h3>Deleted</h3>
+<ul>
+  <li>Your name, email address and phone number</li>
+  <li>Your profile photo and saved address</li>
+  <li>Your bank details</li>
+  <li>Your inbox messages</li>
+  <li>The street address and coordinates on your job locations</li>
+  <li>For providers: your services, ID document and selfie</li>
+</ul>
+<h3>Kept, without your personal details</h3>
+<ul>
+  <li>Job, payment and withdrawal records, kept for financial record keeping and to resolve disputes</li>
+  <li>Ratings you gave or received, shown as "Deleted User"</li>
+</ul>
+
+<h2>Can't open the app?</h2>
+{% if support_email %}
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a> from the email address on your account with the subject "Delete my account". We will confirm it is you and then start the same process described above.</p>
+{% else %}
+<p>Contact us using the details at the bottom of this page from the email address on your account, and ask us to delete your account. We will confirm it is you and then start the same process described above.</p>
+{% endif %}
+<p>See also the <a href="{{ terms_url }}">Terms of Service</a> and the <a href="{{ privacy_url }}">Privacy Policy</a>.</p>
+{% endblock %}
