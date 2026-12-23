@@ -2,7 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from apps.core.choices import EmailOutboxStatus
+from apps.core.choices import EmailOutboxStatus, MailboxKind
 from apps.core.models import TimeStampedModel, UUIDModel
 
 # Create your models here.
@@ -17,6 +17,13 @@ class MailboxMessage(UUIDModel, TimeStampedModel):
     subject = models.CharField(max_length=255)
     body = models.TextField()
 
+    kind = models.CharField(
+        max_length=20,
+        choices=MailboxKind.choices,
+        default=MailboxKind.OTHER,
+    )
+    object_id = models.CharField(max_length=100, blank=True, default="")
+
     is_read = models.BooleanField(default=False)
     read_at = models.DateTimeField(null=True, blank=True)
 
@@ -25,6 +32,7 @@ class MailboxMessage(UUIDModel, TimeStampedModel):
         indexes = [
             models.Index(fields=["user", "is_read"]),
             models.Index(fields=["user", "-created_at"]),
+            models.Index(fields=["user", "kind"]),
         ]
         constraints = [
             models.CheckConstraint(
@@ -39,7 +47,6 @@ class MailboxMessage(UUIDModel, TimeStampedModel):
             self.read_at = timezone.now()
             self.save(update_fields=["is_read", "read_at", "updated_at"])
 
-
     def __str__(self):
         return f"{self.subject} - {self.user}"
 
@@ -51,7 +58,7 @@ class EmailOutbox(UUIDModel, TimeStampedModel):
     )
     recipient = models.EmailField()
     email_type = models.CharField(max_length=100, db_index=True)
-    payload =  models.JSONField(default=dict, blank=True)
+    payload = models.JSONField(default=dict, blank=True)
     status = models.CharField(
         max_length=20,
         choices=EmailOutboxStatus.choices,
@@ -63,8 +70,8 @@ class EmailOutbox(UUIDModel, TimeStampedModel):
     last_error = models.TextField(blank=True, default="")
     sent_at = models.DateTimeField(null=True, blank=True)
 
-    # `processing` helps prevent two workers from intentionally claiming the same record. 
-    # `next_attempt_at` controls when a failed email can be retried. 
+    # `processing` helps prevent two workers from intentionally claiming the same record.
+    # `next_attempt_at` controls when a failed email can be retried.
     # `processing_at` allows the periodic task to recover a record if a worker crashes.
 
     class Meta:

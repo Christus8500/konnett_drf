@@ -367,6 +367,7 @@ SPECTACULAR_SETTINGS = {
         "DisputeDecisionEnum": "apps.core.choices.JobDisputeDecision.choices",
         "PaymentStatusEnum": "apps.core.choices.PaymentStatus.choices",
         "WithdrawalStatusEnum": "apps.core.choices.WithdrawalStatus.choices",
+        "MailboxKindEnum": "apps.core.choices.MailboxKind.choices",
         "EmailOutboxStatusEnum": "apps.core.choices.EmailOutboxStatus.choices",
         "PlatformFeeSourceEnum": "apps.core.choices.PlatformFeeSource.choices",
         "RegisterRoleEnum": [UserRole.CUSTOMER, UserRole.PROVIDER],

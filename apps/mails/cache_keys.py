@@ -30,11 +30,28 @@ def _get_version(user_id):
     return version
 
 
+def _normalise_is_read(value):
+    """
+    Same meaning as the filter: true/1 and false/0 filter, anything else is
+    ignored by the filter, so it must share the unfiltered key. That also stops
+    junk values from creating extra cache entries.
+    """
+    v = (value or "").strip().lower()
+    if v in ("true", "1"):
+        return "1"
+    if v in ("false", "0"):
+        return "0"
+    return ""
+
+
 def messages_key(user_id, query_params, paginator):
     """
-    Key for one page of a user's messages. Only page/page_size are used, and
-    page_size is normalised the way DRF does, so junk or out-of-range values
-    can't create extra cache entries.
+    Key for one page of a user's messages. The key holds page, page_size, kind
+    and is_read. page_size is normalised the way DRF does, so junk or
+    out-of-range values can't create extra cache entries.
+
+    `kind` is used exactly as sent. A value that is not a valid kind makes the
+    filter answer 400 before anything is cached, so it can never be stored.
     """
     try:
         page_size = int(query_params.get(paginator.page_size_query_param, ""))
@@ -50,7 +67,10 @@ def messages_key(user_id, query_params, paginator):
     except ValueError:
         pass  # e.g. "last"; an invalid page 404s and is never cached
 
-    raw = f"{page}:{page_size}"
+    kind = query_params.get("kind", "")
+    is_read = _normalise_is_read(query_params.get("is_read"))
+
+    raw = f"{page}:{page_size}:{kind}:{is_read}"
     digest = hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()[:16]
     return f"mailbox:messages:{user_id}:v{_get_version(user_id)}:{digest}"
 

@@ -2,14 +2,16 @@ from django.utils import timezone
 
 from apps.mails.models import MailboxMessage, EmailOutbox
 
-from apps.core.choices import EmailOutboxStatus
+from apps.core.choices import EmailOutboxStatus, MailboxKind
 
 
-def create_mailbox_message(user, subject, body):
+def create_mailbox_message(user, subject, body, kind=MailboxKind.OTHER, object_id=""):
     return MailboxMessage.objects.create(
         user=user,
         subject=subject,
         body=body,
+        kind=kind,
+        object_id=str(object_id or ""),
     )
 
 

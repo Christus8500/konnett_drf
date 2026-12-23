@@ -5,8 +5,28 @@ from apps.accounts.models import User
 
 from apps.mails.services import create_mailbox_message
 
-from apps.core.choices import UserRole
-from apps.core.constants import ADMIN_FEE_RATE_PERCENT, JOB_IN_PROGRESS_PROVIDER_PERCENT
+from apps.core.choices import MailboxKind, UserRole
+from apps.core.constants import ADMIN_FEE_RATE_PERCENT
+
+
+# Every message carries a kind and an object_id so the app can open the right
+# screen from the inbox. Jobs point at the job, disputes at the dispute.
+def _job_target(job):
+    return {"kind": MailboxKind.JOB, "object_id": job.id}
+
+
+def _dispute_target(job):
+    # Local import keeps this module free of import cycles.
+    from apps.jobs.models import JobDispute
+
+    # A query on purpose: job.dispute can be cached as "missing" on a job
+    # object loaded before the dispute was created.
+    dispute_id = (
+        JobDispute.objects.filter(job_id=job.pk).values_list("pk", flat=True).first()
+    )
+    if dispute_id is None:
+        return _job_target(job)
+    return {"kind": MailboxKind.DISPUTE, "object_id": dispute_id}
 
 
 # job_created_notification: Creates a notification for a user when they create a job.
@@ -35,7 +55,10 @@ def create_job_created_notification(user, job):
     )
 
     return create_mailbox_message(
-        user=user, subject=f"{job.title} Job Created", body=text_content
+        user=user,
+        subject=f"{job.title} Job Created",
+        body=text_content,
+        **_job_target(job),
     )
 
 
@@ -50,12 +73,14 @@ def create_job_updated_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
 # job_cancelled_notification: Creates a notification for a list of users when a job is cancelled.
 # It iterates through the list of users and sends a message to each user with details about the cancelled job using the create_mailbox_message function.
 def create_job_cancelled_notification(users, job):
+    target = _job_target(job)
     for user in users:
         create_mailbox_message(
             user=user,
@@ -66,20 +91,7 @@ def create_job_cancelled_notification(users, job):
                 "A job is cancelled when the owner cancels or the job reaches its deadline.\n\n"
                 "Thanks."
             ),
-        )
-
-
-def create_job_cancelled_provider_partial_pay_notification(users, job):
-    for user in users:
-        create_mailbox_message(
-            user=user,
-            subject=f"{job.title} Job Cancelled",
-            body=(
-                f"Hi {user.first_name},\n\n"
-                f"The job '{job.title}' has been cancelled.\n\n"
-                f"Since the job was in-progress, a {JOB_IN_PROGRESS_PROVIDER_PERCENT}% of the job points was paid to the provider.\n\n"
-                "Thanks."
-            ),
+            **target,
         )
 
 
@@ -94,6 +106,7 @@ def create_job_new_offer_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
@@ -107,6 +120,7 @@ def create_job_offer_accepted_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
@@ -120,6 +134,7 @@ def create_job_offer_rejected_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
@@ -144,6 +159,7 @@ def create_job_completion_request_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
@@ -160,6 +176,7 @@ def create_job_completion_approved_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_job_target(job),
     )
 
 
@@ -169,6 +186,7 @@ def create_job_completed_by_deadline_notification(users, job):
         f"Administrative fee is {job.admin_fee_points}.\n\n"
         f"Your credited points is {job.provider_earning_points}.\n\n"
     )
+    target = _job_target(job)
     for user in users:
         create_mailbox_message(
             user=user,
@@ -182,6 +200,7 @@ def create_job_completed_by_deadline_notification(users, job):
                 "Please check your account for more details.\n\n"
                 "Thanks."
             ),
+            **target,
         )
 
 
@@ -197,6 +216,7 @@ def create_dispute_opened_customer_notification(user, job):
             "Your points stay on hold until a decision is made.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -210,6 +230,7 @@ def create_dispute_response_admin_notification(user, job):
             "It is ready for review.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -224,6 +245,7 @@ def create_dispute_partial_customer_notification(user, job, percentage):
             "your available balance.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -237,6 +259,7 @@ def create_dispute_partial_provider_notification(user, job, percentage):
             f"{percentage}% of the job points (minus the platform fee).\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -273,6 +296,7 @@ def create_dispute_opened_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -286,6 +310,7 @@ def create_dispute_opened_admin_notification(user, job):
             "Please review the dispute in the admin panel.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -300,6 +325,7 @@ def create_dispute_refunded_customer_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -315,6 +341,7 @@ def create_dispute_cancelled_provider_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -330,6 +357,7 @@ def create_dispute_released_customer_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )
 
 
@@ -345,4 +373,5 @@ def create_dispute_released_provider_notification(user, job):
             "Please check your account for more details.\n\n"
             "Thanks."
         ),
+        **_dispute_target(job),
     )

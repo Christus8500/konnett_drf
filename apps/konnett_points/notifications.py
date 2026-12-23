@@ -3,10 +3,20 @@ from html import escape
 from django.db import transaction
 
 from apps.core.utils import send_email, mask_account_number
-from apps.core.choices import WithdrawalStatus
+from apps.core.choices import MailboxKind, WithdrawalStatus
 from apps.core.constants import ADMIN_FEE_RATE_PERCENT
 
 from apps.mails.services import create_mailbox_message, queue_email
+
+
+# Purchases point at the payment reference, because that is what
+# GET /konnett_points/purchases/{payment_reference}/ takes.
+def _purchase_target(purchase):
+    return {"kind": MailboxKind.PURCHASE, "object_id": purchase.payment_reference}
+
+
+def _withdrawal_target(withdrawal):
+    return {"kind": MailboxKind.WITHDRAWAL, "object_id": withdrawal.pk}
 
 
 def create_point_purchase_initiated_notification(user, purchase):
@@ -21,6 +31,7 @@ def create_point_purchase_initiated_notification(user, purchase):
             f"Your credited points is {purchase.credited_points}.\n\n"
             "Thanks."
         ),
+        **_purchase_target(purchase),
     )
 
 
@@ -34,6 +45,7 @@ def create_point_purchase_failed_notification(user, purchase):
             "If the issue was not from your end, contact support. Don't try to retry the purchase.\n\n"
             "Thanks."
         ),
+        **_purchase_target(purchase),
     )
 
 
@@ -49,6 +61,7 @@ def create_point_purchase_successful_notification(user, purchase):
             f"Your credited points is {purchase.credited_points}.\n\n"
             "Thanks."
         ),
+        **_purchase_target(purchase),
     )
 
 
@@ -75,6 +88,53 @@ def create_withdrawal_request_received_notification(user, withdrawal):
             + "\n\nIf these details are wrong, contact support before the "
             "request is approved.\n\nThanks."
         ),
+        **_withdrawal_target(withdrawal),
+    )
+
+
+def create_withdrawal_status_notification(
+    user, withdrawal, status, reject_reason=None
+):
+    """Inbox message for an approved, rejected or paid withdrawal (the emails
+    for the same events are sent by send_withdrawal_email)."""
+    reference = withdrawal.withdrawal_reference
+    points = withdrawal.points
+    bank_lines = "\n".join(_bank_details_lines(withdrawal))
+
+    if status == WithdrawalStatus.APPROVED:
+        subject = "Withdrawal Request Approved"
+        body = (
+            f"Hi {user.first_name},\n\n"
+            f"Your withdrawal request #{reference} of {points} points was approved.\n\n"
+            f"Payment will be made to:\n\n{bank_lines}\n\n"
+            "We will let you know when the payment has been made.\n\n"
+            "Thanks."
+        )
+    elif status == WithdrawalStatus.REJECTED:
+        subject = "Withdrawal Request Rejected"
+        body = (
+            f"Hi {user.first_name},\n\n"
+            f"Your withdrawal request #{reference} of {points} points was rejected.\n\n"
+            f"Reason:\n{reject_reason or 'No reason was provided.'}\n\n"
+            f"The {points} points have been returned to your available balance.\n\n"
+            "Thanks."
+        )
+    elif status == WithdrawalStatus.PAID:
+        subject = "Withdrawal Paid"
+        body = (
+            f"Hi {user.first_name},\n\n"
+            f"Your withdrawal request #{reference} of {points} points has been paid.\n\n"
+            f"Payment was made to:\n\n{bank_lines}\n\n"
+            "Thanks."
+        )
+    else:
+        raise ValueError(f"Unsupported withdrawal status: {status}")
+
+    return create_mailbox_message(
+        user=user,
+        subject=subject,
+        body=body,
+        **_withdrawal_target(withdrawal),
     )
 
 
@@ -208,3 +268,15 @@ def queue_withdrawal_email(withdrawal, status, reject_reason=None):
     )
 
     transaction.on_commit(lambda: process_email_outbox.delay(email.pk), robust=True)
+
+    # The same event now also lands in the user's inbox. Approve, reject and
+    # paid all pass through here once per status change.
+    transaction.on_commit(
+        lambda: create_withdrawal_status_notification(
+            user=withdrawal.user,
+            withdrawal=withdrawal,
+            status=status,
+            reject_reason=reject_reason,
+        ),
+        robust=True,
+    )

@@ -256,6 +256,7 @@ class JobDisputeSerializer(serializers.ModelSerializer):
     """
 
     customer = serializers.CharField(source="job.customer.full_name", read_only=True)
+    job_id = serializers.UUIDField(read_only=True)
     job = serializers.CharField(source="job.title", read_only=True)
     decision = serializers.SerializerMethodField()
 
@@ -263,6 +264,7 @@ class JobDisputeSerializer(serializers.ModelSerializer):
         model = JobDispute
         fields = [
             "id",
+            "job_id",
             "job",
             "customer",
             "source",
@@ -278,6 +280,7 @@ class JobDisputeSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "job_id",
             "source",
             "system_reason",
             "provider_response",

@@ -1,89 +1,247 @@
-{% extends "legal/base.html" %}
-{% block title %}Terms of Service{% endblock %}
+{% extends "legal/base.html" %} {% block title %}Terms of Service{% endblock %}
 {% block content %}
 <h1>Terms of Service</h1>
-<p class="meta">Version {{ terms_version }} &middot; Effective {{ effective_date }}</p>
+<p class="meta">
+  Version {{ terms_version }} &middot; Effective {{ effective_date }}
+</p>
 
-<p>These terms govern your use of the {{ app_name }} mobile app and related services (the "Service"), which are operated by {{ company_name }} ("we", "us"). By creating an account you agree to these terms and to our <a href="{{ privacy_url }}">Privacy Policy</a>. If you do not agree, please do not use the Service.</p>
+<p>
+  These terms govern your use of the {{ app_name }} mobile app and related
+  services (the "Service"), which are operated by {{ company_name }} ("we",
+  "us"). By creating an account you agree to these terms and to our
+  <a href="{{ privacy_url }}">Privacy Policy</a>. If you do not agree, please do
+  not use the Service.
+</p>
 
 <h2>1. What {{ app_name }} is</h2>
-<p>{{ app_name }} is a marketplace that connects customers who need a service done ("Customers") with independent service providers ("Providers"). We provide the platform, the points wallet and dispute resolution. We do not perform the services. Providers are not our employees or agents, and the agreement to do a job is between the Customer and the Provider.</p>
+<p>
+  {{ app_name }} is a marketplace that connects customers who need a service
+  done ("Customers") with independent service providers ("Providers"). We
+  provide the platform, the points wallet and dispute resolution. We do not
+  perform the services. Providers are not our employees or agents, and the
+  agreement to do a job is between the Customer and the Provider.
+</p>
 
 <h2>2. Your account</h2>
 <ul>
-  <li>You must be at least 18 years old and able to enter a binding contract.</li>
-  <li>You must give accurate information, keep it up to date and verify your email address.</li>
-  <li>You may hold one account. Keep your password secret. You are responsible for activity on your account, and you must tell us promptly if you suspect unauthorised use.</li>
-  <li>Providers must complete identity verification (an ID document and a selfie) before they can make offers or list services. We may approve or reject a verification request, and we may ask for more information.</li>
+  <li>
+    You must be at least 18 years old and able to enter a binding contract.
+  </li>
+  <li>
+    You must give accurate information, keep it up to date and verify your email
+    address.
+  </li>
+  <li>
+    You may hold one account. Keep your password secret. You are responsible for
+    activity on your account, and you must tell us promptly if you suspect
+    unauthorised use.
+  </li>
+  <li>
+    Providers must complete identity verification (an ID document and a selfie)
+    before they can make offers or list services. We may approve or reject a
+    verification request, and we may ask for more information.
+  </li>
 </ul>
 
 <h2>3. {{ app_name }} Points</h2>
 <h3>3.1 What points are</h3>
-<p>Points are the in-app unit used to pay for jobs. Each point is worth &#8358;{{ naira_per_point }}. Points are not money, electronic money, a bank deposit or an investment. They earn no interest and cannot be transferred from one user to another.</p>
+<p>
+  Points are the in-app unit used to pay for jobs. Each point is worth &#8358;{{
+  naira_per_point }}. Points are not money, electronic money, a bank deposit or
+  an investment. They earn no interest and cannot be transferred from one user
+  to another.
+</p>
 <h3>3.2 Buying points</h3>
-<p>Customers buy points by card or bank payment through our payment partner, Flutterwave. The minimum purchase is &#8358;{{ min_purchase }}. A platform fee of {{ fee_percent }}% of the points purchased is deducted, so {{ credited_percent }}% of the points you buy are credited to your wallet. The app shows you the points you will receive before you pay. Points are credited once the payment is confirmed. Payments are processed under Flutterwave's terms, and we do not receive or store your card details.</p>
+<p>
+  Customers buy points by card or bank payment through our payment partner,
+  Flutterwave. The minimum purchase is &#8358;{{ min_purchase }}. A platform fee
+  of {{ fee_percent }}% of the points purchased is deducted, so {{
+  credited_percent }}% of the points you buy are credited to your wallet. The
+  app shows you the points you will receive before you pay. Points are credited
+  once the payment is confirmed. Payments are processed under Flutterwave's
+  terms, and we do not receive or store your card details.
+</p>
 <h3>3.3 Locked points</h3>
-<p>When a Customer posts a job, the job's points move from the available balance to the locked balance. Locked points cannot be spent or withdrawn until the job is settled or cancelled.</p>
+<p>
+  When a Customer posts a job, the job's points move from the available balance
+  to the locked balance. Locked points cannot be spent or withdrawn until the
+  job is settled or cancelled.
+</p>
 <h3>3.4 Withdrawals</h3>
 <ul>
-  <li>You can request a withdrawal of available points. The minimum is {{ min_withdraw }} points, and you can have one pending request at a time.</li>
-  <li>Payment is made by bank transfer to the bank account saved on your profile. The account must be in your name. After you change your bank details, withdrawals are paused for a short security period.</li>
-  <li>The points are locked when you request a withdrawal. You can cancel a request while it is still pending. We review requests manually, and we may reject a request, for example because of incorrect details or suspected fraud. Points from a rejected or cancelled request return to your available balance.</li>
+  <li>
+    You can request a withdrawal of available points. The minimum is {{
+    min_withdraw }} points, and you can have one pending request at a time.
+  </li>
+  <li>
+    Payment is made by bank transfer to the bank account saved on your profile.
+    The account must be in your name. After you change your bank details,
+    withdrawals are paused for a short security period.
+  </li>
+  <li>
+    The points are locked when you request a withdrawal. You can cancel a
+    request while it is still pending. We review requests manually, and we may
+    reject a request, for example because of incorrect details or suspected
+    fraud. Points from a rejected or cancelled request return to your available
+    balance.
+  </li>
   <li>Approved requests are paid by bank transfer. Processing times vary.</li>
 </ul>
 <h3>3.5 Fees</h3>
-<p>We charge a platform fee of {{ fee_percent }}% when Customers buy points (section 3.2) and {{ fee_percent }}% of the points a Provider is paid for a job. The fee on a job is deducted from the Provider's payment. When a dispute is resolved with a partial payment, the fee applies only to the Provider's share. We may change fees by updating these terms (section 12).</p>
+<p>
+  We charge a platform fee of {{ fee_percent }}% when Customers buy points
+  (section 3.2) and {{ fee_percent }}% of the points a Provider is paid for a
+  job. The fee on a job is deducted from the Provider's payment. When a dispute
+  is resolved with a partial payment, the fee applies only to the Provider's
+  share. We may change fees by updating these terms (section 12).
+</p>
 
 <h2>4. Jobs</h2>
 <h3>4.1 Posting a job</h3>
-<p>A Customer describes the job, sets its points (at least {{ min_job_points }}), adds at least one photo and gives a location. The points are locked when the job is posted. Other users see only the city and state of the job. The full address is shown to the Provider whose offer is accepted.</p>
+<p>
+  A Customer describes the job, sets its points (at least {{ min_job_points }}),
+  adds at least one photo and gives a location. The points are locked when the
+  job is posted. Other users see only the city and state of the job. The full
+  address is shown to the Provider whose offer is accepted.
+</p>
 <h3>4.2 Offers</h3>
-<p>Verified Providers can make an offer on jobs that are open for offers. An offer means the Provider agrees to do the job for the points shown. The Customer chooses one offer, and the other offers are rejected. A Provider can withdraw an offer that is still pending.</p>
+<p>
+  Verified Providers can make an offer on jobs that are open for offers. An
+  offer means the Provider agrees to do the job for the points shown. The
+  Customer chooses one offer, and the other offers are rejected. A Provider can
+  withdraw an offer that is still pending.
+</p>
 <h3>4.3 Doing the job</h3>
-<p>After an offer is accepted, the Provider can start the job, post progress updates and completion photos, and request completion. Progress updates and photos help the Customer and, if needed, our administrators.</p>
+<p>
+  After an offer is accepted, the Provider can start the job, post progress
+  updates and completion photos, and request completion. Progress updates and
+  photos help the Customer and, if needed, our administrators.
+</p>
 <h3>4.4 Confirmation and automatic payment</h3>
-<p>When a Provider requests completion, the Customer can confirm the job or open a dispute. The Customer has until the later of the job's deadline and {{ review_hours }} hours after the request. If the Customer does neither, the job is settled automatically and the Provider is paid.</p>
+<p>
+  When a Provider requests completion, the Customer can confirm the job or open
+  a dispute. The Customer has until the later of the job's deadline and {{
+  review_hours }} hours after the request. If the Customer does neither, the job
+  is settled automatically and the Provider is paid.
+</p>
 <h3>4.5 Cancelling</h3>
-<p>A Customer can cancel a job that has not yet been accepted. The locked points return to the Customer's available balance and pending offers are rejected. After an offer is accepted, the job ends through confirmation or a dispute.</p>
+<p>
+  A Customer can cancel a job that has not yet been accepted. The locked points
+  return to the Customer's available balance and pending offers are rejected. A
+  job that has not been accepted by its deadline is cancelled automatically in
+  the same way. After an offer is accepted, the job ends through confirmation or
+  a dispute.
+</p>
 <h3>4.6 Deadlines</h3>
-<p>If a job passes its deadline without being completed, a dispute may be opened automatically so that an administrator can decide the outcome.</p>
+<p>
+  If a job passes its deadline without being completed, a dispute may be opened
+  automatically so that an administrator can decide the outcome.
+</p>
 
 <h2>5. Disputes</h2>
-<p>A Customer can open a dispute on a job that is in progress, or that is waiting for confirmation and still inside the review period. The Provider can respond once. An administrator reviews the dispute, including progress updates and photos, and decides one of three outcomes: pay the Provider in full (less the platform fee), refund the Customer in full, or split the points by a percentage (the Provider's share less the fee, with the rest refunded to the Customer). Our decision is final within the Service. It does not limit any legal rights you have.</p>
+<p>
+  A Customer can open a dispute on a job that is in progress, or that is waiting
+  for confirmation and still inside the review period. The Provider can respond
+  once. An administrator reviews the dispute, including progress updates and
+  photos, and decides one of three outcomes: pay the Provider in full (less the
+  platform fee), refund the Customer in full, or split the points by a
+  percentage (the Provider's share less the fee, with the rest refunded to the
+  Customer). Our decision is final within the Service. It does not limit any
+  legal rights you have.
+</p>
 
 <h2>6. Ratings and content</h2>
-<p>Customers can rate a Provider once a job is completed or a dispute has been resolved. Ratings, reviews, photos and descriptions must be truthful and lawful. You keep ownership of what you upload, and you give us a licence to store and show it as needed to run the Service.</p>
+<p>
+  Customers can rate a Provider once a job is completed or a dispute has been
+  resolved. Ratings, reviews, photos and descriptions must be truthful and
+  lawful. You keep ownership of what you upload, and you give us a licence to
+  store and show it as needed to run the Service.
+</p>
 
 <h2>7. Acceptable use</h2>
 <ul>
   <li>Do not post or offer anything illegal, unsafe or misleading.</li>
   <li>Do not harass, threaten or discriminate against other users.</li>
-  <li>Do not create fake accounts, give false information or use someone else's identity or bank account.</li>
-  <li>Do not arrange payment outside {{ app_name }} for jobs found through the Service in order to avoid fees.</li>
-  <li>Do not interfere with the Service, attempt to access other accounts, or scrape or copy the Service.</li>
+  <li>
+    Do not create fake accounts, give false information or use someone else's
+    identity or bank account.
+  </li>
+  <li>
+    Do not arrange payment outside {{ app_name }} for jobs found through the
+    Service in order to avoid fees.
+  </li>
+  <li>
+    Do not interfere with the Service, attempt to access other accounts, or
+    scrape or copy the Service.
+  </li>
 </ul>
 
 <h2>8. Suspension and termination</h2>
-<p>We may suspend or close an account, refuse a withdrawal or reverse points obtained through fraud or error if you break these terms, if we suspect fraud, or if the law requires it. You can stop using the Service at any time and delete your account as described below.</p>
+<p>
+  We may suspend or close an account, refuse a withdrawal or reverse points
+  obtained through fraud or error if you break these terms, if we suspect fraud,
+  or if the law requires it. You can stop using the Service at any time and
+  delete your account as described below.
+</p>
 
 <h2>9. Deleting your account</h2>
 <ol>
-  <li>You can request deletion in the app. You cannot delete your account while you have a job that is in progress, awaiting confirmation or in dispute, or a withdrawal that is pending or approved and not yet paid.</li>
-  <li>Your jobs that are pending or open are cancelled and your pending offers are withdrawn. This cannot be undone.</li>
-  <li>Your account is deactivated immediately. For {{ grace_days }} days you can restore it by signing in from the app.</li>
-  <li>After {{ grace_days }} days your personal data is erased as described in the <a href="{{ privacy_url }}">Privacy Policy</a>, and <strong>any points left in your wallet are forfeited</strong>. This includes points credited from a payment that completes during that period. Forfeited points cannot be recovered or refunded. Withdraw your available points before you delete your account.</li>
+  <li>
+    You can request deletion in the app. You cannot delete your account while
+    you have a job that is in progress, awaiting confirmation or in dispute, or
+    a withdrawal that is pending or approved and not yet paid.
+  </li>
+  <li>
+    Your jobs that are pending or open are cancelled and your pending offers are
+    withdrawn. This cannot be undone.
+  </li>
+  <li>
+    Your account is deactivated immediately. For {{ grace_days }} days you can
+    restore it by signing in from the app.
+  </li>
+  <li>
+    After {{ grace_days }} days your personal data is erased as described in the
+    <a href="{{ privacy_url }}">Privacy Policy</a>, and
+    <strong>any points left in your wallet are forfeited</strong>. This includes
+    points credited from a payment that completes during that period. Forfeited
+    points cannot be recovered or refunded. Withdraw your available points
+    before you delete your account.
+  </li>
 </ol>
-<p>More detail is on the <a href="{{ delete_account_url }}">account deletion page</a>.</p>
+<p>
+  More detail is on the
+  <a href="{{ delete_account_url }}">account deletion page</a>.
+</p>
 
 <h2>10. Disclaimers and liability</h2>
-<p>The Service is provided "as is". We do not guarantee the quality, safety or timing of any work, and we are not responsible for what Providers or Customers do or fail to do. To the maximum extent permitted by law, we are not liable for indirect or consequential losses, and our total liability for any claim is limited to the fees we received from you in the 12 months before the claim. Nothing in these terms excludes liability that cannot be excluded by law.</p>
+<p>
+  The Service is provided "as is". We do not guarantee the quality, safety or
+  timing of any work, and we are not responsible for what Providers or Customers
+  do or fail to do. To the maximum extent permitted by law, we are not liable
+  for indirect or consequential losses, and our total liability for any claim is
+  limited to the fees we received from you in the 12 months before the claim.
+  Nothing in these terms excludes liability that cannot be excluded by law.
+</p>
 
 <h2>11. Governing law</h2>
-<p>These terms are governed by the laws of the Federal Republic of Nigeria, and the courts of Nigeria have jurisdiction, unless the law gives you the right to bring a claim elsewhere.</p>
+<p>
+  These terms are governed by the laws of the Federal Republic of Nigeria, and
+  the courts of Nigeria have jurisdiction, unless the law gives you the right to
+  bring a claim elsewhere.
+</p>
 
 <h2>12. Changes to these terms</h2>
-<p>We may update these terms. Each version has a version number and an effective date at the top of this page. If a change is important, we will ask you to accept the new version in the app before you continue. If you do not agree to a change, you can stop using the Service and delete your account.</p>
+<p>
+  We may update these terms. Each version has a version number and an effective
+  date at the top of this page. If a change is important, we will ask you to
+  accept the new version in the app before you continue. If you do not agree to
+  a change, you can stop using the Service and delete your account.
+</p>
 
 <h2>13. Contact</h2>
-<p>{{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}.{% if support_email %} Email: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}</p>
+<p>
+  {{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}.{% if
+  support_email %} Email:
+  <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}
+</p>
 {% endblock %}

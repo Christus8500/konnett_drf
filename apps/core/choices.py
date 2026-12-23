@@ -44,7 +44,7 @@ class DisputeSource(models.TextChoices):
 class JobDisputeDecision(models.TextChoices):
     RELEASE_POINTS = "release_points", "Release Points"
     REFUND_POINTS = "refund_points", "Refund Points"
-    PARTIAL_PAY = "partial_pay", "Partial Pay" 
+    PARTIAL_PAY = "partial_pay", "Partial Pay"
 
 
 # Choices for payment status
@@ -74,6 +74,16 @@ class WithdrawalStatus(models.TextChoices):
     REJECTED = "rejected", "Rejected"
     PAID = "paid", "Paid"
     CANCELLED = "cancelled", "Cancelled"
+
+
+class MailboxKind(models.TextChoices):
+    JOB = "job", "Job"
+    DISPUTE = "dispute", "Dispute"
+    WITHDRAWAL = "withdrawal", "Withdrawal"
+    PURCHASE = "purchase", "Purchase"
+    VERIFICATION = "verification", "Verification"
+    ACCOUNT = "account", "Account"
+    OTHER = "other", "Other"
 
 
 # Choices of EmailOutbox status

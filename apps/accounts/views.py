@@ -45,6 +45,7 @@ from apps.core.utils import (
     get_cache,
     set_cache,
 )
+from apps.core.choices import MailboxKind
 
 from apps.accounts.deletion import (
     DeletionBlocked,
@@ -216,6 +217,7 @@ class RegisterView(generics.CreateAPIView):
                 user=user,
                 subject="Account Created",
                 body="Your account was created successfully",
+                kind=MailboxKind.ACCOUNT,
             )
         )
 
@@ -686,6 +688,7 @@ class PasswordResetConfirmView(APIView):
             user=user,
             subject="Password changed",
             body="Your password was changed successfully.",
+            kind=MailboxKind.ACCOUNT,
         )
 
         return Response(

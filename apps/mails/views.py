@@ -3,6 +3,7 @@ import logging
 from django.conf import settings
 from django.utils import timezone
 
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -14,13 +15,15 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_
 
 from apps.core.utils import THROTTLED, UNAUTHORIZED, get_cache, set_cache
 
+from apps.mails.filters import MailboxMessageFilter
 from apps.mails.models import MailboxMessage
 from apps.mails.serializers import (
+    MailboxMarkAllReadSerializer,
     MailboxMessageListSerializer,
     MailboxMessageSerializer,
     MailboxUnreadCountSerializer,
 )
-from apps.mails.cache_keys import messages_key, unread_count_key
+from apps.mails.cache_keys import invalidate_mailbox, messages_key, unread_count_key
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +41,13 @@ class MailboxPagination(PageNumberPagination):
     list=extend_schema(
         tags=["Mailbox"],
         summary="List my messages",
-        description="Paginated, newest first. Cached per page.",
+        description=(
+            "Paginated, newest first. Filters: `kind` and `is_read`. Each "
+            "message has a `kind` and an `object_id` that tell the app which "
+            "screen to open. Cached per page and filter."
+        ),
         responses={
-            200: MailboxMessageListSerializer,  # spectacular adds the pagination wrapper
+            200: MailboxMessageListSerializer,
             401: UNAUTHORIZED,
             404: OpenApiResponse(description="Invalid page."),
             429: THROTTLED,
@@ -77,6 +84,10 @@ class MailboxMessageViewSet(
     permission_classes = [IsAuthenticated]
     throttle_classes = [UserRateThrottle]
     pagination_class = MailboxPagination
+    # Only the filter is offered. The cache key knows page, page_size, kind and
+    # is_read, so search and ordering (which it ignores) are not advertised.
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = MailboxMessageFilter
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -94,7 +105,7 @@ class MailboxMessageViewSet(
         data = get_cache(key)
 
         if data is None:
-            queryset = self.filter_queryset(self.get_queryset())
+            queryset = self.filter_queryset(self.get_queryset())  # 400 for a bad filter
             page = self.paginate_queryset(queryset)  # raises 404 for an invalid page
             serializer = self.get_serializer(page, many=True)
             data = self.get_paginated_response(serializer.data).data
@@ -131,6 +142,35 @@ class MailboxMessageViewSet(
             count = self.get_queryset().filter(is_read=False).count()
             set_cache(key, count, timeout=settings.BIG_CACHE_TIMEOUT)
         return Response({"count": count})
+
+    @extend_schema(
+        tags=["Mailbox"],
+        summary="Mark all my messages as read",
+        description=(
+            "No request body. Marks every unread message of the signed-in user "
+            "as read and returns how many were changed. Safe to call again."
+        ),
+        request=None,
+        responses={
+            200: MailboxMarkAllReadSerializer,
+            401: UNAUTHORIZED,
+            429: THROTTLED,
+        },
+    )
+    @action(detail=False, methods=["post"], url_path="mark-all-read")
+    def mark_all_read(self, request):
+        now = timezone.now()
+        # update() skips save() and signals, and does not touch auto_now
+        # fields, so set updated_at here and clear the cache by hand.
+        updated = self.get_queryset().filter(is_read=False).update(
+            is_read=True, read_at=now, updated_at=now
+        )
+        if updated:
+            invalidate_mailbox(request.user.id)
+        logger.info(
+            "Mailbox marked all read user_id=%s updated=%s", request.user.pk, updated
+        )
+        return Response({"updated": updated}, status=status.HTTP_200_OK)
 
     @extend_schema(
         tags=["Mailbox"],
