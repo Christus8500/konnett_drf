@@ -263,9 +263,6 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Secure proxy SSL header for handling HTTPS behind a reverse proxy (like Nginx or Heroku).
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -306,6 +303,9 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "NUM_PROXIES": 1,
 }
+
+# Secure proxy SSL header for handling HTTPS behind a reverse proxy (like Nginx or Heroku).
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 LEGAL_COMPANY_NAME = os.environ.get("LEGAL_COMPANY_NAME", "Konnett")
 LEGAL_ADDRESS = os.environ.get("LEGAL_ADDRESS", "")
