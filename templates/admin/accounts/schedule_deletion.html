@@ -1,0 +1,49 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+
+{% block content %}
+<h1>Start account deletion</h1>
+
+<p>
+  <strong>{{ user_obj.email }}</strong>
+  ({{ user_obj.get_full_name }}, {{ user_obj.role }})
+</p>
+
+<h2>What will happen</h2>
+<ul>
+  {% for warning in preview.warnings %}
+    <li>{{ warning }}</li>
+  {% endfor %}
+</ul>
+
+<h2>Wallet</h2>
+<ul>
+  <li>Available: {{ preview.wallet.available_points }} points</li>
+  <li>Locked: {{ preview.wallet.locked_points }} points</li>
+  <li>Forfeited when the account is deleted: <strong>{{ preview.wallet.forfeited_points }} points</strong></li>
+</ul>
+
+{% if preview.blockers %}
+  <h2>This account cannot be deleted yet</h2>
+  <ul>
+    {% for blocker in preview.blockers %}
+      <li>{{ blocker.message }}</li>
+    {% endfor %}
+  </ul>
+  <p><a class="button" href="{% url opts|admin_urlname:'changelist' %}">Back</a></p>
+{% else %}
+  <p>
+    Only continue if you have confirmed that this request comes from the owner
+    of the account and that they know unspent points are forfeited. They can
+    restore the account for the next {{ preview.grace_days }} days.
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="schedule_account_deletion">
+    <input type="hidden" name="{{ action_checkbox_name }}" value="{{ user_obj.pk }}">
+    <input type="hidden" name="apply" value="1">
+    <input type="submit" value="Yes, start the deletion">
+    <a class="button cancel-link" href="{% url opts|admin_urlname:'changelist' %}">Cancel</a>
+  </form>
+{% endif %}
+{% endblock %}

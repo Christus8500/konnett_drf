@@ -36,18 +36,25 @@ from apps.core.constants import (
     PENDING_PURCHASE_WINDOW_HOURS,
 )
 from apps.core.models import Address
+
+from apps.accounts.tokens import blacklist_all_tokens
+
 from apps.jobs.models import JobRequest, JobRequestOffer
 from apps.jobs.services import cancel_job_request
+
 from apps.konnett_points.models import (
     PointPurchase,
     PointWallet,
     WithdrawalRequest,
 )
 from apps.konnett_points.utils import create_point_transaction
+
 from apps.mails.models import EmailOutbox, MailboxMessage
 from apps.mails.services import queue_email
 from apps.mails.tasks import process_email_outbox
+
 from apps.providers.models import ProviderVerification
+
 from apps.services.models import Service
 
 logger = logging.getLogger(__name__)
@@ -365,8 +372,7 @@ def request_account_deletion(user):
 
         # 5. Revoke every refresh token (access tokens stop working because
         #    inactive users are rejected on every request).
-        for token in OutstandingToken.objects.filter(user=locked_user):
-            BlacklistedToken.objects.get_or_create(token=token)
+        blacklist_all_tokens(user=locked_user)
 
         # 6. Confirmation email.
         _queue_email_after_commit(
@@ -387,13 +393,10 @@ def request_account_deletion(user):
 # ---------------------------------------------------------------------------
 # Restore (inside the grace period)
 # ---------------------------------------------------------------------------
-def restore_account(email, password):
-    user = User.objects.filter(email__iexact=email.strip()).first()
-    if user is None or not user.check_password(password):
-        raise RestoreNotPossible
-
+def _restore_user(user_pk):
+    """Shared by both restores. Raises RestoreNotPossible if not restorable."""
     with transaction.atomic():
-        user = User.objects.select_for_update().get(pk=user.pk)
+        user = User.objects.select_for_update().get(pk=user_pk)
         now = timezone.now()
         if (
             user.is_active
@@ -424,8 +427,26 @@ def restore_account(email, password):
             email_type="account_restored",
             payload={"user_id": str(user.pk)},
         )
+    return user
 
+
+def restore_account(email, password):
+    user = User.objects.filter(email__iexact=email.strip()).first()
+    if user is None or not user.check_password(password):
+        raise RestoreNotPossible
+    user = _restore_user(user.pk)
     logger.info("Account restored user_id=%s", user.pk)
+
+
+def restore_account_by_support(user, acted_by=None):
+    """No password. Used by the admin action and the management command."""
+    restored = _restore_user(user.pk)
+    logger.info(
+        "Account restored by support user_id=%s acted_by=%s",
+        restored.pk,
+        getattr(acted_by, "pk", None),
+    )
+    return restored
 
 
 # ---------------------------------------------------------------------------

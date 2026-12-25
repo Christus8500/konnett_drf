@@ -47,6 +47,7 @@ from apps.core.utils import (
 )
 from apps.core.choices import MailboxKind
 
+from apps.accounts.tokens import blacklist_all_tokens
 from apps.accounts.deletion import (
     DeletionBlocked,
     RestoreNotPossible,
@@ -663,7 +664,10 @@ class PasswordResetConfirmView(APIView):
     @extend_schema(
         tags=["Password"],
         summary="Confirm a password reset",
-        description="Sets a new password using the uid/token from the reset email.",
+        description=(
+            "Sets a new password using the uid/token from the reset email. "
+            "All of the user's sessions are signed out, so they must log in again."
+        ),
         request=PasswordResetConfirmSerializer,
         responses={
             200: MessageResponseSerializer,
@@ -681,7 +685,9 @@ class PasswordResetConfirmView(APIView):
                 _client_ip(request),
             )
             raise
-        user = serializer.save()
+        with transaction.atomic():
+            user = serializer.save()
+            blacklist_all_tokens(user)
 
         # Notify the user in their mailbox.
         create_mailbox_message(

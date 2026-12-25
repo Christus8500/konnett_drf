@@ -5,9 +5,9 @@ info:
   description: A service marketplace platform that connects customers with service
     providers for various services.
 paths:
-  /api/accounts/email-change/:
+  /api/v1/accounts/email-change/:
     post:
-      operationId: accounts_email_change_create
+      operationId: v1_accounts_email_change_create
       description: Sends a confirmation link to the new address and a notice to the
         current address.
       summary: Request an email address change
@@ -41,9 +41,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/email-change/confirm/:
+  /api/v1/accounts/email-change/confirm/:
     post:
-      operationId: accounts_email_change_confirm_create
+      operationId: v1_accounts_email_change_confirm_create
       description: Applies the pending email change using the token from the confirmation
         email.
       summary: Confirm an email address change
@@ -77,11 +77,15 @@ paths:
             taken (`{"error": "Email already exists."}`).'
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/email-verification/resend:
+  /api/v1/accounts/email-verification/resend:
     post:
-      operationId: accounts_email_verification_resend_create
+      operationId: v1_accounts_email_verification_resend_create
+      description: Sends a new verification link to the account's current email address.
+        Taps within the same minute reuse the email already queued, so the app should
+        wait 60 seconds between requests. Limited to 5 per hour.
+      summary: Resend the verification email
       tags:
-      - accounts
+      - Auth
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -92,9 +96,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ResendEmailVerification'
           description: ''
-  /api/accounts/login/:
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: The email address is already verified.
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/accounts/login/:
     post:
-      operationId: accounts_login_create
+      operationId: v1_accounts_login_create
       description: Authenticates with credentials and returns JWT tokens.
       summary: Log in
       tags:
@@ -130,10 +144,46 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccountPendingDeletion'
           description: The credentials are correct but the account is scheduled for
-            deletion. Offer the user `POST /api/accounts/restore/`.
-  /api/accounts/me/:
+            deletion. Offer the user `POST /api/v1/accounts/restore/`.
+  /api/v1/accounts/logout/:
+    post:
+      operationId: v1_accounts_logout_create
+      description: Revokes the refresh token (or all of the user's refresh tokens
+        when `all_devices` is true). Needs no access token. Always answers 200 for
+        a well-formed request, even if the token was already expired or revoked. Discard
+        both tokens on the device afterwards. The access token stays valid until it
+        expires (30 minutes).
+      summary: Log out
+      tags:
+      - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Logout'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Logout'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Logout'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: Logged out.
+        '400':
+          description: Validation error. Body maps field names to lists of error messages.
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/accounts/me/:
     get:
-      operationId: accounts_me_retrieve
+      operationId: v1_accounts_me_retrieve
       description: Returns the currently authenticated user. Cached.
       summary: Get current user
       tags:
@@ -150,14 +200,14 @@ paths:
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
-  /api/accounts/me/delete/:
+  /api/v1/accounts/me/delete/:
     post:
-      operationId: accounts_me_delete_create
+      operationId: v1_accounts_me_delete_create
       description: Starts the deletion. The account is deactivated immediately, the
         user's pending and open jobs are cancelled, pending offers are withdrawn,
         all sessions are signed out and a confirmation email is sent. After `deletion_scheduled_for`
         the account is anonymized and any wallet balance is forfeited. Until then
-        the user can restore it with `POST /api/accounts/restore/`. Call `GET /api/accounts/me/deletion-preview/`
+        the user can restore it with `POST /api/v1/accounts/restore/`. Call `GET /api/v1/accounts/me/deletion-preview/`
         first. Cancelled jobs and withdrawn offers are not brought back by a restore.
       summary: Delete my account
       tags:
@@ -198,9 +248,9 @@ paths:
           description: Admin accounts cannot be deleted here.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/me/deletion-preview/:
+  /api/v1/accounts/me/deletion-preview/:
     get:
-      operationId: accounts_me_deletion_preview_retrieve
+      operationId: v1_accounts_me_deletion_preview_retrieve
       description: 'Call this before the confirmation screen. Everything the app shows
         comes from this response: `warnings` (already worded, most important first),
         `will_be_deleted` and `will_be_kept`. A non-empty `blockers` list means deletion
@@ -226,9 +276,9 @@ paths:
           description: Admin accounts cannot be deleted here.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/password-reset/:
+  /api/v1/accounts/password-reset/:
     post:
-      operationId: accounts_password_reset_create
+      operationId: v1_accounts_password_reset_create
       description: Always returns 200 whether or not the account exists, so that registered
         emails cannot be enumerated.
       summary: Request a password reset email
@@ -261,10 +311,11 @@ paths:
           description: Validation error. Body maps field names to lists of error messages.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/password-reset/confirm/:
+  /api/v1/accounts/password-reset/confirm/:
     post:
-      operationId: accounts_password_reset_confirm_create
-      description: Sets a new password using the uid/token from the reset email.
+      operationId: v1_accounts_password_reset_confirm_create
+      description: Sets a new password using the uid/token from the reset email. All
+        of the user's sessions are signed out, so they must log in again.
       summary: Confirm a password reset
       tags:
       - Password
@@ -295,9 +346,9 @@ paths:
           description: Invalid/expired token or weak password.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/password-reset/me/:
+  /api/v1/accounts/password-reset/me/:
     post:
-      operationId: accounts_password_reset_me_create
+      operationId: v1_accounts_password_reset_me_create
       description: Sends a reset link to the authenticated user's email. No request
         body.
       summary: Request a password reset email (authenticated)
@@ -317,11 +368,11 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/register/:
+  /api/v1/accounts/register/:
     post:
-      operationId: accounts_register_create
+      operationId: v1_accounts_register_create
       description: Creates a user, returns JWT tokens, and queues an account verification
-        email.
+        email. `accept_terms` must be true.
       summary: Register a new user
       tags:
       - Auth
@@ -350,9 +401,9 @@ paths:
           description: ''
         '400':
           description: Validation error. Body maps field names to lists of error messages.
-  /api/accounts/restore/:
+  /api/v1/accounts/restore/:
     post:
-      operationId: accounts_restore_create
+      operationId: v1_accounts_restore_create
       description: 'Works only during the grace period after a deletion request. Does
         not log the user in: call the login endpoint afterwards. The error is deliberately
         the same for a wrong password, an unknown email and an account that can no
@@ -376,19 +427,68 @@ paths:
       - {}
       responses:
         '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
           description: Account restored. Log in now.
         '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
           description: Invalid email or password, or the account cannot be restored.
         '429':
           description: Too many requests. Try again later.
-  /api/accounts/token/refresh/:
+  /api/v1/accounts/terms/accept/:
     post:
-      operationId: accounts_token_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
+      operationId: v1_accounts_terms_accept_create
+      description: Records that the signed-in user accepts the current Terms of Service
+        and Privacy Policy. Call it when `user.terms_version` differs from `legal.terms_version`
+        in the config (existing users, or after the terms changed). Returns the updated
+        user.
+      summary: Accept the current terms
       tags:
-      - accounts
+      - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptTerms'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AcceptTerms'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AcceptTerms'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+        '400':
+          description: Validation error. Body maps field names to lists of error messages.
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/accounts/token/refresh/:
+    post:
+      operationId: v1_accounts_token_refresh_create
+      description: 'Send the refresh token to get a new access token. Refresh tokens
+        rotate: the response also holds a NEW refresh token, and the old one stops
+        working. Store both and never retry with the old refresh token. Send one refresh
+        at a time, because two parallel requests with the same token make the second
+        fail.'
+      summary: Refresh the access token
+      tags:
+      - Auth
       requestBody:
         content:
           application/json:
@@ -408,9 +508,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenRefresh'
           description: ''
-  /api/accounts/users/:
+        '401':
+          description: Invalid, expired or already used refresh token. Sign the user
+            out.
+  /api/v1/accounts/users/:
     get:
-      operationId: accounts_users_list
+      operationId: v1_accounts_users_list
       description: Returns all users. Cached. Admin only.
       summary: List all users
       parameters:
@@ -448,9 +551,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/accounts/users/{id}/:
+  /api/v1/accounts/users/{id}/:
     get:
-      operationId: accounts_users_retrieve
+      operationId: v1_accounts_users_retrieve
       summary: Retrieve a user
       parameters:
       - in: path
@@ -479,7 +582,7 @@ paths:
         '404':
           description: User not found.
     delete:
-      operationId: accounts_users_destroy
+      operationId: v1_accounts_users_destroy
       summary: Delete a user
       parameters:
       - in: path
@@ -503,9 +606,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: User not found.
-  /api/accounts/verify-email/:
+  /api/v1/accounts/verify-email/:
     get:
-      operationId: accounts_verify_email_retrieve
+      operationId: v1_accounts_verify_email_retrieve
       description: Confirms a user's email using the link sent after registration.
       summary: Verify email address
       parameters:
@@ -540,9 +643,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: ''
-  /api/customers/profile/:
+  /api/v1/config/:
     get:
-      operationId: customers_profile_retrieve
+      operationId: v1_config_retrieve
+      description: Public, no login needed. Call it when the app starts, and before
+        registration to get the terms and privacy links. Holds the limits and fees
+        the app should show (so they are never hard-coded), the current terms version,
+        the minimum supported app version for a forced update, and the public payment
+        key. May be cached for 5 minutes.
+      summary: App configuration
+      tags:
+      - Config
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppConfig'
+          description: ''
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/customers/profile/:
+    get:
+      operationId: v1_customers_profile_retrieve
       description: Returns the authenticated customer's profile. Cached.
       summary: Get my customer profile
       tags:
@@ -564,7 +689,7 @@ paths:
         '404':
           description: Customer profile not found.
     patch:
-      operationId: customers_profile_partial_update
+      operationId: v1_customers_profile_partial_update
       description: Partially updates the authenticated customer's profile.
       summary: Update my customer profile
       tags:
@@ -598,16 +723,16 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Customer profile not found.
-  /api/jobs/:
+  /api/v1/jobs/:
     get:
-      operationId: jobs_list
+      operationId: v1_jobs_list
       description: 'The response shape depends on the caller''s role. Customers get
         their own jobs (`CustomerJobListSerializer`: card fields and `offers_count`
         of pending offers). Staff get all jobs (same card plus the customer''s full
         name). Verified providers get only `pending` and `open` jobs (card fields,
         the customer''s first name and `my_offer_status`, their own offer''s status
-        or null). Jobs a provider was accepted for are at `GET /api/jobs/provider/my-jobs/`.
-        Use `GET /api/jobs/{id}/` for the full job. Supports the filter query parameters,
+        or null). Jobs a provider was accepted for are at `GET /api/v1/jobs/provider/my-jobs/`.
+        Use `GET /api/v1/jobs/{id}/` for the full job. Supports the filter query parameters,
         `search` (title, description) and `ordering` (`created_at`, `points_amount`).
         Paginated.'
       summary: List jobs
@@ -719,7 +844,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     post:
-      operationId: jobs_create
+      operationId: v1_jobs_create
       description: multipart/form-data with at least one `images` file. Reserves the
         job's points from the customer's wallet.
       summary: Create a job (customers)
@@ -754,14 +879,14 @@ paths:
             {"detail": "You do not own this job."}).'
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/:
+  /api/v1/jobs/{id}/:
     get:
-      operationId: jobs_retrieve
+      operationId: v1_jobs_retrieve
       description: 'Customers (own jobs) and staff get the full job: offers, progress
         updates, completion images, dispute id and `can_rate`. Verified providers
         get a reduced view of `pending` and `open` jobs: area-level locations, the
         customer''s first name and `my_offer` (their own offer, or null). For a job
-        the provider was accepted for, use `GET /api/jobs/provider/my-jobs/{id}/`.'
+        the provider was accepted for, use `GET /api/v1/jobs/provider/my-jobs/{id}/`.'
       summary: Get a job
       parameters:
       - in: path
@@ -796,7 +921,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     patch:
-      operationId: jobs_partial_update
+      operationId: v1_jobs_partial_update
       description: Adjusts the reserved points if `points_amount` changes.
       summary: Update a job (owner, pending only)
       parameters:
@@ -841,7 +966,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     delete:
-      operationId: jobs_destroy
+      operationId: v1_jobs_destroy
       description: Releases the reserved points and rejects all pending offers.
       summary: Cancel a job (owner, pending or open only)
       parameters:
@@ -877,9 +1002,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/completion-images/:
+  /api/v1/jobs/{id}/completion-images/:
     post:
-      operationId: jobs_completion_images_create
+      operationId: v1_jobs_completion_images_create
       description: multipart/form-data with one or more `images`. Only while the job
         is in progress. Limited to a maximum number of completion images per job.
       summary: Upload completion images (accepted provider)
@@ -927,9 +1052,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/confirm-completion/:
+  /api/v1/jobs/{id}/confirm-completion/:
     patch:
-      operationId: jobs_confirm_completion_partial_update
+      operationId: v1_jobs_confirm_completion_partial_update
       description: Records the optional rating, updates the provider's rating statistics
         (if rated) and releases payment to the provider.
       summary: Confirm completion and rate the provider (job owner)
@@ -982,9 +1107,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/dispute/:
+  /api/v1/jobs/{id}/dispute/:
     post:
-      operationId: jobs_dispute_create
+      operationId: v1_jobs_dispute_create
       description: While the job is in progress, or awaiting confirmation and before
         the review window closes. `customer_reason` is required. Moves the job to
         disputed and notifies the provider and admins. The job's points stay held
@@ -1041,9 +1166,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/images/:
+  /api/v1/jobs/{id}/images/:
     post:
-      operationId: jobs_images_create
+      operationId: v1_jobs_images_create
       description: multipart/form-data. Limited to a maximum number of images per
         job.
       summary: Add an image to a pending job (owner)
@@ -1091,9 +1216,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/offers/:
+  /api/v1/jobs/{id}/offers/:
     get:
-      operationId: jobs_offers_list
+      operationId: v1_jobs_offers_list
       description: The offers made on this job, for the job's owner. Paginated.
       summary: List offers on a job (job owner)
       parameters:
@@ -1148,7 +1273,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     post:
-      operationId: jobs_offers_create
+      operationId: v1_jobs_offers_create
       description: Re-offering after withdrawing reuses the withdrawn offer.
       summary: Make an offer on a job (verified providers)
       parameters:
@@ -1200,9 +1325,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/progress/:
+  /api/v1/jobs/{id}/progress/:
     post:
-      operationId: jobs_progress_create
+      operationId: v1_jobs_progress_create
       description: multipart/form-data or JSON with a `note` and/or an `image` (at
         least one). Only while the job is in progress and before its deadline, up
         to a maximum number of updates per job. Also marks the job as started if it
@@ -1249,9 +1374,9 @@ paths:
           description: Job not found, or it has no accepted provider.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/rating/:
+  /api/v1/jobs/{id}/rating/:
     post:
-      operationId: jobs_rating_create
+      operationId: v1_jobs_rating_create
       description: Allowed once the job is completed, or after an admin resolved its
         dispute (refund, partial pay or release). One rating per job.
       summary: Rate the provider after completion or dispute resolution (job owner)
@@ -1305,9 +1430,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/request-completion/:
+  /api/v1/jobs/{id}/request-completion/:
     patch:
-      operationId: jobs_request_completion_partial_update
+      operationId: v1_jobs_request_completion_partial_update
       description: No request body. Requires at least one completion image and a job
         that is in progress and not past its deadline. Also marks the job as started
         if the provider never did.
@@ -1350,9 +1475,9 @@ paths:
           description: Job not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/{id}/start/:
+  /api/v1/jobs/{id}/start/:
     post:
-      operationId: jobs_start_create
+      operationId: v1_jobs_start_create
       description: No request body. Records when work began. Only while the job is
         in progress and before its deadline, and only once. The timestamp is shown
         to admins as evidence if the job is later disputed.
@@ -1393,12 +1518,12 @@ paths:
           description: Job not found, or it has no accepted provider.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/disputes/:
+  /api/v1/jobs/disputes/:
     get:
-      operationId: jobs_disputes_list
+      operationId: v1_jobs_disputes_list
       description: 'Admins see all disputes. Customers see disputes on their own jobs.
         Providers see disputes on jobs they were accepted for. Open one with `GET
-        /api/jobs/disputes/{id}/`. An open dispute has `decision` null. `provider_percentage`
+        /api/v1/jobs/disputes/{id}/`. An open dispute has `decision` null. `provider_percentage`
         is set only for `partial_pay`. Filters: `source`, `decision`, `is_resolved`,
         `provider_responded`, `job` (job id), `created_after`, `created_before` (ISO
         8601). `search` matches the job title. `ordering`: `created_at`, `resolved_at`
@@ -1494,13 +1619,14 @@ paths:
             {"detail": "You do not own this job."}).'
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/disputes/{id}/:
+  /api/v1/jobs/disputes/{id}/:
     get:
-      operationId: jobs_disputes_retrieve
+      operationId: v1_jobs_disputes_retrieve
       description: Customers can only read disputes on their own jobs. Providers can
         only read disputes on jobs they were accepted for. Includes the customer's
         reason (or the system reason if opened at the deadline), the provider's response,
-        and the admin's decision once resolved.
+        and the admin's decision once resolved.`decision` is null until an admin resolves
+        the dispute.`provider_percentage` is set only for `partial_pay`.
       summary: Get a dispute (job owner, accepted provider or admin)
       parameters:
       - in: path
@@ -1536,9 +1662,9 @@ paths:
             provider.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/disputes/{id}/resolve/:
+  /api/v1/jobs/disputes/{id}/resolve/:
     patch:
-      operationId: jobs_disputes_resolve_partial_update
+      operationId: v1_jobs_disputes_resolve_partial_update
       description: '`decision` is required. `refund_points` cancels the job and refunds
         the customer in full. `release_points` completes the job and pays the provider
         in full. `partial_pay` cancels the job, pays the provider `provider_percentage`%
@@ -1597,9 +1723,9 @@ paths:
           description: Dispute not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/disputes/{id}/respond/:
+  /api/v1/jobs/disputes/{id}/respond/:
     patch:
-      operationId: jobs_disputes_respond_partial_update
+      operationId: v1_jobs_disputes_respond_partial_update
       description: Gives the provider's side of an unresolved dispute. One response
         per dispute. Admins are notified. Only the provider accepted for the job can
         respond.
@@ -1651,9 +1777,9 @@ paths:
           description: Dispute not found, or its job has no accepted provider.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/images/{id}/:
+  /api/v1/jobs/images/{id}/:
     delete:
-      operationId: jobs_images_destroy
+      operationId: v1_jobs_images_destroy
       description: Helper methods for views that operate on a JobRequest.
       summary: Delete an image from a pending job (owner)
       parameters:
@@ -1690,9 +1816,9 @@ paths:
           description: Image not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/offers/{id}/accept/:
+  /api/v1/jobs/offers/{id}/accept/:
     patch:
-      operationId: jobs_offers_accept_partial_update
+      operationId: v1_jobs_offers_accept_partial_update
       description: No request body. Moves the job to in-progress and rejects all other
         pending offers.
       summary: Accept an offer (job owner)
@@ -1734,9 +1860,9 @@ paths:
           description: Offer not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/offers/{id}/reject/:
+  /api/v1/jobs/offers/{id}/reject/:
     patch:
-      operationId: jobs_offers_reject_partial_update
+      operationId: v1_jobs_offers_reject_partial_update
       description: No request body. The job returns to pending if no offers are left.
       summary: Reject an offer (job owner)
       parameters:
@@ -1777,9 +1903,9 @@ paths:
           description: Offer not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/offers/{id}/withdraw/:
+  /api/v1/jobs/offers/{id}/withdraw/:
     patch:
-      operationId: jobs_offers_withdraw_partial_update
+      operationId: v1_jobs_offers_withdraw_partial_update
       description: No request body. Only pending offers on open jobs can be withdrawn.
       summary: Withdraw my offer (provider)
       parameters:
@@ -1820,13 +1946,13 @@ paths:
           description: Offer not found.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/provider/my-jobs/:
+  /api/v1/jobs/provider/my-jobs/:
     get:
-      operationId: jobs_provider_my_jobs_list
+      operationId: v1_jobs_provider_my_jobs_list
       description: Jobs the authenticated provider was accepted for, in any status
         (`in_progress`, `awaiting_confirmation`, `completed`, `disputed`, `cancelled`).
         Does not require the provider to still be verified. Returns a lightweight
-        card per job; use `GET /api/jobs/provider/my-jobs/{id}/` for the full detail.
+        card per job; use `GET /api/v1/jobs/provider/my-jobs/{id}/` for the full detail.
         `provider_earning_points` is null until the provider is paid. `dispute_id`
         is null when the job has no dispute, and `dispute_decision` is null until
         an admin resolves it. Supports the job filter query parameters, `search` (title,
@@ -1940,13 +2066,13 @@ paths:
             {"detail": "You do not own this job."}).'
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/provider/my-jobs/{id}/:
+  /api/v1/jobs/provider/my-jobs/{id}/:
     get:
-      operationId: jobs_provider_my_jobs_retrieve
+      operationId: v1_jobs_provider_my_jobs_retrieve
       description: 'Full detail of a job the authenticated provider was accepted for:
         description, full addresses, the customer''s full name, request images, progress
         updates, completion images, earnings and dispute summary. For `pending` and
-        `open` jobs use `GET /api/jobs/{id}/`.'
+        `open` jobs use `GET /api/v1/jobs/{id}/`.'
       summary: Get one of my jobs (provider)
       parameters:
       - in: path
@@ -1980,10 +2106,14 @@ paths:
           description: Job not found, or the provider was not accepted for it.
         '429':
           description: Too many requests. Try again later.
-  /api/jobs/provider/offers/:
+  /api/v1/jobs/provider/offers/:
     get:
-      operationId: jobs_provider_offers_list
-      description: The verified provider's own offers across all jobs. Paginated.
+      operationId: v1_jobs_provider_offers_list
+      description: 'The verified provider''s own offers across all jobs, each with
+        a job card (title, points, category, area, thumbnail, deadline). Order: pending,
+        accepted, rejected, withdrawn; newest first within each. Filter with `status`.
+        `ordering`: `created_at` (prefix with `-` for descending), which replaces
+        the default order. Paginated.'
       summary: List my offers (provider)
       parameters:
       - name: ordering
@@ -1998,12 +2128,20 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: search
-        required: false
-        in: query
-        description: A search term.
+      - in: query
+        name: status
         schema:
           type: string
+          enum:
+          - accepted
+          - pending
+          - rejected
+          - withdrawn
+        description: |-
+          * `pending` - Pending
+          * `accepted` - Accepted
+          * `rejected` - Rejected
+          * `withdrawn` - Withdrawn
       tags:
       - Offers
       security:
@@ -2014,7 +2152,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedJobRequestOfferList'
+                $ref: '#/components/schemas/PaginatedProviderOfferListList'
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
@@ -2027,9 +2165,9 @@ paths:
             {"detail": "You do not own this job."}).'
         '429':
           description: Too many requests. Try again later.
-  /api/konnett_points/approved_withdrawals/:
+  /api/v1/konnett_points/approved_withdrawals/:
     get:
-      operationId: konnett_points_approved_withdrawals_list
+      operationId: v1_konnett_points_approved_withdrawals_list
       description: Approved withdrawals not yet marked as paid, oldest first. Paginated.
       summary: List approved withdrawals awaiting payout
       parameters:
@@ -2067,9 +2205,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/konnett_points/approved_withdrawals/{id}/:
+  /api/v1/konnett_points/approved_withdrawals/{id}/:
     get:
-      operationId: konnett_points_approved_withdrawals_retrieve
+      operationId: v1_konnett_points_approved_withdrawals_retrieve
       description: Only unpaid entries are found; a paid one returns 404.
       summary: Get an approved withdrawal awaiting payout
       parameters:
@@ -2098,9 +2236,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Approved withdrawal not found (or already paid).
-  /api/konnett_points/approved_withdrawals/{id}/paid/:
+  /api/v1/konnett_points/approved_withdrawals/{id}/paid/:
     patch:
-      operationId: konnett_points_approved_withdrawals_paid_partial_update
+      operationId: v1_konnett_points_approved_withdrawals_paid_partial_update
       description: No request body. Sets the paid flag and timestamp and emails the
         user.
       summary: Mark an approved withdrawal as paid
@@ -2135,9 +2273,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Approved withdrawal not found.
-  /api/konnett_points/platform-fees/:
+  /api/v1/konnett_points/platform-fees/:
     get:
-      operationId: konnett_points_platform_fees_list
+      operationId: v1_konnett_points_platform_fees_list
       description: Paginated. Filter by `source`; order by `created_at` or `points`.
       summary: List platform fee entries
       parameters:
@@ -2179,9 +2317,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/konnett_points/platform-fees/{id}/:
+  /api/v1/konnett_points/platform-fees/{id}/:
     get:
-      operationId: konnett_points_platform_fees_retrieve
+      operationId: v1_konnett_points_platform_fees_retrieve
       summary: Get a platform fee entry
       parameters:
       - in: path
@@ -2209,9 +2347,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Fee entry not found.
-  /api/konnett_points/platform-fees/total/:
+  /api/v1/konnett_points/platform-fees/total/:
     get:
-      operationId: konnett_points_platform_fees_total_retrieve
+      operationId: v1_konnett_points_platform_fees_total_retrieve
       description: Sum of fee points, overall and per source. Respects the `source`
         filter.
       summary: Total platform fees
@@ -2231,9 +2369,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/konnett_points/purchase/:
+  /api/v1/konnett_points/purchase/:
     post:
-      operationId: konnett_points_purchase_create
+      operationId: v1_konnett_points_purchase_create
       description: Creates a pending purchase; points are credited when the payment
         webhook confirms it.
       summary: Start a point purchase (customers)
@@ -2269,9 +2407,9 @@ paths:
           description: You do not have permission to perform this action.
         '429':
           description: Too many requests. Try again later.
-  /api/konnett_points/purchase/verify/:
+  /api/v1/konnett_points/purchase/verify/:
     post:
-      operationId: konnett_points_purchase_verify_create
+      operationId: v1_konnett_points_purchase_verify_create
       description: 'Called by the payment provider, not by app users. Authenticated
         by the provider''s webhook signature (checked before the body is read), not
         by user credentials. Idempotent: repeated deliveries never credit twice.'
@@ -2318,16 +2456,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/PointsDetailResponse'
           description: Point purchase not found.
-  /api/konnett_points/purchases/{payment_reference}/:
+  /api/v1/konnett_points/purchases/{payment_reference}/:
     get:
-      operationId: konnett_points_purchases_retrieve
+      operationId: v1_konnett_points_purchases_retrieve
       description: 'Returns one of the customer''s own purchases, looked up by its
         `payment_reference` (the `tx_ref` given to the payment SDK). Use it to confirm
         a payment: after the SDK closes, poll this endpoint until `status` is `successful`
         or `failed`. Points are credited by the payment provider''s webhook, usually
         within seconds, so do not rely on the SDK''s own result. While `status` is
         `pending`, `purchased_at` is null. When it becomes `successful`, the wallet
-        has been credited and a `purchase` entry exists in `GET /api/konnett_points/transactions/`.
+        has been credited and a `purchase` entry exists in `GET /api/v1/konnett_points/transactions/`.
         Purchases of other customers return 404.'
       summary: Get a point purchase (customers)
       parameters:
@@ -2356,9 +2494,9 @@ paths:
           description: Purchase not found.
         '429':
           description: Too many requests. Try again later.
-  /api/konnett_points/transactions/:
+  /api/v1/konnett_points/transactions/:
     get:
-      operationId: konnett_points_transactions_list
+      operationId: v1_konnett_points_transactions_list
       description: 'Paginated and cached. Filters: `transaction_type` (one type),
         `transaction_type__in` (several, comma-separated), `job`, `created_after`
         and `created_before` (ISO 8601). `ordering`: `created_at`, `points` (prefix
@@ -2446,9 +2584,9 @@ paths:
           description: Invalid page.
         '429':
           description: Too many requests. Try again later.
-  /api/konnett_points/wallet/:
+  /api/v1/konnett_points/wallet/:
     get:
-      operationId: konnett_points_wallet_retrieve
+      operationId: v1_konnett_points_wallet_retrieve
       summary: Get my point wallet
       tags:
       - Points
@@ -2466,7 +2604,7 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '404':
           description: Wallet not found.
-  /api/konnett_points/withdrawals/:
+  /api/v1/konnett_points/withdrawals/:
     get:
       operationId: konnett_points_withdrawals_list
       description: Customers and providers see their own requests (account number
@@ -2492,6 +2630,7 @@ paths:
           type: string
           enum:
           - approved
+          - cancelled
           - paid
           - pending
           - rejected
@@ -2500,6 +2639,7 @@ paths:
           * `approved` - Approved
           * `rejected` - Rejected
           * `paid` - Paid
+          * `cancelled` - Cancelled
       tags:
       - Withdrawals
       security:
@@ -2519,7 +2659,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     post:
-      operationId: konnett_points_withdrawals_create
+      operationId: v1_konnett_points_withdrawals_create
       description: Locks the points and snapshots the account's bank details.
       summary: Request a withdrawal
       tags:
@@ -2556,9 +2696,9 @@ paths:
           description: You do not have permission to perform this action.
         '429':
           description: Too many requests. Try again later.
-  /api/konnett_points/withdrawals/{id}/:
+  /api/v1/konnett_points/withdrawals/{id}/:
     get:
-      operationId: konnett_points_withdrawals_retrieve
+      operationId: v1_konnett_points_withdrawals_retrieve
       description: Users can only retrieve their own requests (account number masked).
         Staff can retrieve any request, with full bank details.
       summary: Get a withdrawal request
@@ -2585,9 +2725,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '404':
           description: Withdrawal request not found.
-  /api/konnett_points/withdrawals/{id}/approve/:
+  /api/v1/konnett_points/withdrawals/{id}/approve/:
     patch:
-      operationId: konnett_points_withdrawals_approve_partial_update
+      operationId: v1_konnett_points_withdrawals_approve_partial_update
       description: No request body. Deducts the locked points, records the transaction,
         queues the payout list entry and emails the user.
       summary: Approve a pending withdrawal
@@ -2622,9 +2762,49 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Withdrawal request not found.
-  /api/konnett_points/withdrawals/{id}/reject/:
+  /api/v1/konnett_points/withdrawals/{id}/cancel/:
     patch:
-      operationId: konnett_points_withdrawals_reject_partial_update
+      operationId: v1_konnett_points_withdrawals_cancel_partial_update
+      description: No request body. Only the owner's own PENDING request can be cancelled.
+        The locked points return to the available balance and the status becomes `cancelled`.
+        Once an admin has approved or rejected a request it can no longer be cancelled.
+        A new request can be made straight away.
+      summary: Cancel my pending withdrawal
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Withdrawals
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WithdrawalRequest'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointsDetailResponse'
+          description: The request is not pending, or the wallet does not hold enough
+            locked points for it.
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '404':
+          description: Withdrawal request not found.
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/konnett_points/withdrawals/{id}/reject/:
+    patch:
+      operationId: v1_konnett_points_withdrawals_reject_partial_update
       description: Unlocks the user's points and emails them the reason.
       summary: Reject a pending withdrawal
       parameters:
@@ -2666,18 +2846,41 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Withdrawal request not found.
-  /api/mails/my-mails/:
+  /api/v1/mails/my-mails/:
     get:
-      operationId: mails_my_mails_list
-      description: Paginated, newest first. Cached per page.
+      operationId: v1_mails_my_mails_list
+      description: 'Paginated, newest first. Filters: `kind` and `is_read`. Each message
+        has a `kind` and an `object_id` that tell the app which screen to open. Cached
+        per page and filter.'
       summary: List my messages
       parameters:
-      - name: ordering
-        required: false
-        in: query
-        description: Which field to use when ordering the results.
+      - in: query
+        name: is_read
+        schema:
+          type: boolean
+        description: true = read messages only, false = unread only.
+      - in: query
+        name: kind
         schema:
           type: string
+          enum:
+          - account
+          - dispute
+          - job
+          - other
+          - purchase
+          - verification
+          - withdrawal
+        description: |-
+          Only messages of this kind.
+
+          * `job` - Job
+          * `dispute` - Dispute
+          * `withdrawal` - Withdrawal
+          * `purchase` - Purchase
+          * `verification` - Verification
+          * `account` - Account
+          * `other` - Other
       - name: page
         required: false
         in: query
@@ -2690,12 +2893,6 @@ paths:
         description: Number of results to return per page.
         schema:
           type: integer
-      - name: search
-        required: false
-        in: query
-        description: A search term.
-        schema:
-          type: string
       tags:
       - Mailbox
       security:
@@ -2714,9 +2911,9 @@ paths:
           description: Invalid page.
         '429':
           description: Too many requests. Try again later.
-  /api/mails/my-mails/{id}/:
+  /api/v1/mails/my-mails/{id}/:
     get:
-      operationId: mails_my_mails_retrieve
+      operationId: v1_mails_my_mails_retrieve
       summary: Get a message
       parameters:
       - in: path
@@ -2745,7 +2942,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     delete:
-      operationId: mails_my_mails_destroy
+      operationId: v1_mails_my_mails_destroy
       summary: Delete a message
       parameters:
       - in: path
@@ -2769,9 +2966,9 @@ paths:
           description: Message not found.
         '429':
           description: Too many requests. Try again later.
-  /api/mails/my-mails/{id}/mark-read/:
+  /api/v1/mails/my-mails/{id}/mark-read/:
     patch:
-      operationId: mails_my_mails_mark_read_partial_update
+      operationId: v1_mails_my_mails_mark_read_partial_update
       description: No request body. Safe to call again on an already-read message.
       summary: Mark a message as read
       parameters:
@@ -2800,9 +2997,31 @@ paths:
           description: Message not found.
         '429':
           description: Too many requests. Try again later.
-  /api/mails/my-mails/unread-count/:
+  /api/v1/mails/my-mails/mark-all-read/:
+    post:
+      operationId: v1_mails_my_mails_mark_all_read_create
+      description: No request body. Marks every unread message of the signed-in user
+        as read and returns how many were changed. Safe to call again.
+      summary: Mark all my messages as read
+      tags:
+      - Mailbox
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailboxMarkAllRead'
+          description: ''
+        '401':
+          description: Authentication credentials were not provided or are invalid.
+        '429':
+          description: Too many requests. Try again later.
+  /api/v1/mails/my-mails/unread-count/:
     get:
-      operationId: mails_my_mails_unread_count_retrieve
+      operationId: v1_mails_my_mails_unread_count_retrieve
       description: Cached.
       summary: Count my unread messages
       tags:
@@ -2821,9 +3040,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '429':
           description: Too many requests. Try again later.
-  /api/providers/{provider_id}/ratings/:
+  /api/v1/providers/{provider_id}/ratings/:
     get:
-      operationId: providers_ratings_list
+      operationId: v1_providers_ratings_list
       description: Visible ratings that have a comment. Paginated.
       summary: List ratings with comments for a provider
       parameters:
@@ -2866,9 +3085,9 @@ paths:
           description: ''
         '401':
           description: Authentication credentials were not provided or are invalid.
-  /api/providers/profile/:
+  /api/v1/providers/profile/:
     get:
-      operationId: providers_profile_retrieve
+      operationId: v1_providers_profile_retrieve
       description: Returns the authenticated provider's profile. Cached.
       summary: Get my provider profile
       tags:
@@ -2890,7 +3109,7 @@ paths:
         '404':
           description: Provider profile not found.
     patch:
-      operationId: providers_profile_partial_update
+      operationId: v1_providers_profile_partial_update
       description: Partially updates the authenticated provider's profile. Changing
         any bank detail (`account_number`, `account_name`, `bank_name`) requires `current_password`,
         sends an alert email, and starts a withdrawal cooling-off period.
@@ -2926,9 +3145,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Provider profile not found.
-  /api/providers/provider_verifications/:
+  /api/v1/providers/provider_verifications/:
     get:
-      operationId: providers_provider_verifications_list
+      operationId: v1_providers_provider_verifications_list
       description: Pending verifications that have an ID document uploaded, oldest
         first.
       summary: List pending verifications
@@ -2967,9 +3186,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/providers/ratings/me/:
+  /api/v1/providers/ratings/me/:
     get:
-      operationId: providers_ratings_me_list
+      operationId: v1_providers_ratings_me_list
       description: Visible ratings that have a comment. Paginated.
       summary: List ratings with comments left for me (provider)
       parameters:
@@ -3012,9 +3231,9 @@ paths:
                 $ref: '#/components/schemas/JobsDetailResponse'
           description: 'Wrong role, or you do not own this job, offer or dispute (e.g.
             {"detail": "You do not own this job."}).'
-  /api/providers/verification/:
+  /api/v1/providers/verification/:
     get:
-      operationId: providers_verification_retrieve
+      operationId: v1_providers_verification_retrieve
       summary: Get my verification
       tags:
       - Provider verification
@@ -3035,7 +3254,7 @@ paths:
         '404':
           description: Provider verification not found.
     patch:
-      operationId: providers_verification_partial_update
+      operationId: v1_providers_verification_partial_update
       description: Upload `id_document` (pdf, jpg, jpeg, png) and/or `selfie_image`
         (jpg, jpeg, png). Uploading either file resets the status to `pending` and
         updates `submitted_at`. A request with no files changes nothing. Not allowed
@@ -3066,9 +3285,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Provider verification not found.
-  /api/providers/verification/{provider_id}/update_status/:
+  /api/v1/providers/verification/{provider_id}/update_status/:
     patch:
-      operationId: providers_verification_update_status_partial_update
+      operationId: v1_providers_verification_update_status_partial_update
       description: Sets the verification to `verified` or `rejected` and queues an
         email to the provider. A rejection requires a non-empty `admin_comment`.
       summary: Approve or reject a provider's verification
@@ -3120,14 +3339,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/VerificationError'
           description: Provider verification not found.
-  /api/services/:
+  /api/v1/services/:
     get:
-      operationId: services_list
+      operationId: v1_services_list
       description: Public. Supports the filter query parameters, `search` (title and
         description) and `ordering` (`minimum_points`, `created_at`). Returns all
         matching services (paginated). Cached briefly per query string.
       summary: List services
       parameters:
+      - in: query
+        name: category
+        schema:
+          type: string
+          format: uuid
+        description: Category id.
       - in: query
         name: category__name
         schema:
@@ -3136,6 +3361,11 @@ paths:
         name: is_active
         schema:
           type: boolean
+      - in: query
+        name: min_rating
+        schema:
+          type: number
+        description: Only services of providers rated at least this (0 to 5).
       - name: ordering
         required: false
         in: query
@@ -3148,6 +3378,12 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
+      - in: query
+        name: provider
+        schema:
+          type: string
+          format: uuid
+        description: Provider profile id.
       - name: search
         required: false
         in: query
@@ -3170,7 +3406,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     post:
-      operationId: services_create
+      operationId: v1_services_create
       summary: Create a service (verified providers)
       tags:
       - Services
@@ -3202,9 +3438,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/services/{id}/:
+  /api/v1/services/{id}/:
     get:
-      operationId: services_retrieve
+      operationId: v1_services_retrieve
       summary: Get a service
       parameters:
       - in: path
@@ -3229,7 +3465,7 @@ paths:
         '404':
           description: Service not found.
     patch:
-      operationId: services_partial_update
+      operationId: v1_services_partial_update
       summary: Update a service (owner)
       parameters:
       - in: path
@@ -3270,7 +3506,7 @@ paths:
         '404':
           description: Service not found.
     delete:
-      operationId: services_destroy
+      operationId: v1_services_destroy
       summary: Delete a service (owner)
       parameters:
       - in: path
@@ -3293,9 +3529,9 @@ paths:
           description: You do not have permission to perform this action.
         '404':
           description: Service not found.
-  /api/services/categories/:
+  /api/v1/services/categories/:
     get:
-      operationId: services_categories_list
+      operationId: v1_services_categories_list
       description: Public. Returns all categories (not paginated). Cached.
       summary: List categories
       parameters:
@@ -3329,7 +3565,7 @@ paths:
         '429':
           description: Too many requests. Try again later.
     post:
-      operationId: services_categories_create
+      operationId: v1_services_categories_create
       summary: Create a category (admin)
       tags:
       - Categories
@@ -3361,9 +3597,9 @@ paths:
           description: Authentication credentials were not provided or are invalid.
         '403':
           description: You do not have permission to perform this action.
-  /api/services/categories/{id}/:
+  /api/v1/services/categories/{id}/:
     get:
-      operationId: services_categories_retrieve
+      operationId: v1_services_categories_retrieve
       summary: Get a category
       parameters:
       - in: path
@@ -3389,7 +3625,7 @@ paths:
         '404':
           description: Category not found.
     patch:
-      operationId: services_categories_partial_update
+      operationId: v1_services_categories_partial_update
       summary: Update a category (admin)
       parameters:
       - in: path
@@ -3431,7 +3667,7 @@ paths:
         '404':
           description: Category not found.
     delete:
-      operationId: services_categories_destroy
+      operationId: v1_services_categories_destroy
       summary: Delete a category (admin)
       parameters:
       - in: path
@@ -3458,9 +3694,9 @@ paths:
         '409':
           description: The category is in use (e.g. by job requests) and cannot be
             deleted.
-  /api/services/my-services/:
+  /api/v1/services/my-services/:
     get:
-      operationId: services_my_services_list
+      operationId: v1_services_my_services_list
       description: Returns the authenticated provider's services, paginated. Cached
         per page.
       summary: List my services
@@ -3501,62 +3737,16 @@ paths:
           description: You do not have permission to perform this action.
         '429':
           description: Too many requests. Try again later.
-  /api/token/:
-    post:
-      operationId: token_create
-      description: |-
-        Takes a set of user credentials and returns an access and refresh JSON web
-        token pair to prove the authentication of those credentials.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenObtainPair'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenObtainPair'
-          description: ''
-  /api/token/refresh/:
-    post:
-      operationId: token_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
-      tags:
-      - token
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/TokenRefresh'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenRefresh'
-          description: ''
 components:
   schemas:
+    AcceptTerms:
+      type: object
+      properties:
+        terms_version:
+          type: string
+          description: The version being accepted (from GET /api/v1/config/).
+      required:
+      - terms_version
     AccountDeletionBlocked:
       type: object
       properties:
@@ -3766,9 +3956,7 @@ components:
         admin_note:
           type: string
         decision:
-          oneOf:
-          - $ref: '#/components/schemas/DisputeDecisionEnum'
-          - $ref: '#/components/schemas/BlankEnum'
+          $ref: '#/components/schemas/DisputeDecisionEnum'
         provider_percentage:
           type: integer
           maximum: 99
@@ -3796,9 +3984,7 @@ components:
       - system_reason
     AdminJobList:
       type: object
-      description: |-
-        First uploaded request image. Needs the view to prefetch
-        job_request_images ordered by created_at (it does, see views).
+      description: Customer job card plus the customer's full name (staff).
       properties:
         id:
           type: string
@@ -3931,6 +4117,31 @@ components:
       - user_phone_number
       - user_role
       - withdrawal_reference
+    AppConfig:
+      type: object
+      properties:
+        points:
+          $ref: '#/components/schemas/ConfigPoints'
+        limits:
+          $ref: '#/components/schemas/ConfigLimits'
+        jobs:
+          $ref: '#/components/schemas/ConfigJobs'
+        accounts:
+          $ref: '#/components/schemas/ConfigAccounts'
+        legal:
+          $ref: '#/components/schemas/ConfigLegal'
+        app:
+          $ref: '#/components/schemas/ConfigApp'
+        payments:
+          $ref: '#/components/schemas/ConfigPayments'
+      required:
+      - accounts
+      - app
+      - jobs
+      - legal
+      - limits
+      - payments
+      - points
     ApprovedWithdrawalRequest:
       type: object
       properties:
@@ -3955,9 +4166,6 @@ components:
       - paid
       - paid_on
       - withdrawal
-    BlankEnum:
-      enum:
-      - ''
     Category:
       type: object
       properties:
@@ -3978,11 +4186,112 @@ components:
       - id
       - name
       - slug
+    ConfigAccounts:
+      type: object
+      properties:
+        deletion_grace_days:
+          type: integer
+      required:
+      - deletion_grace_days
+    ConfigApp:
+      type: object
+      properties:
+        min_supported_version:
+          type: string
+          description: App versions below this must update before continuing.
+        latest_version:
+          type: string
+        android_store_url:
+          type: string
+          nullable: true
+        ios_store_url:
+          type: string
+          nullable: true
+      required:
+      - android_store_url
+      - ios_store_url
+      - latest_version
+      - min_supported_version
+    ConfigJobs:
+      type: object
+      properties:
+        review_window_hours:
+          type: integer
+          description: Customer review time after a completion request.
+      required:
+      - review_window_hours
+    ConfigLegal:
+      type: object
+      properties:
+        terms_version:
+          type: string
+        terms_url:
+          type: string
+          format: uri
+        privacy_url:
+          type: string
+          format: uri
+        delete_account_url:
+          type: string
+          format: uri
+        support_email:
+          type: string
+      required:
+      - delete_account_url
+      - privacy_url
+      - support_email
+      - terms_url
+      - terms_version
+    ConfigLimits:
+      type: object
+      properties:
+        max_job_images:
+          type: integer
+        max_completion_images:
+          type: integer
+        max_progress_updates:
+          type: integer
+      required:
+      - max_completion_images
+      - max_job_images
+      - max_progress_updates
+    ConfigPayments:
+      type: object
+      properties:
+        currency:
+          type: string
+        flutterwave_public_key:
+          type: string
+          nullable: true
+          description: A public key, safe for the app.
+      required:
+      - currency
+      - flutterwave_public_key
+    ConfigPoints:
+      type: object
+      properties:
+        naira_per_point:
+          type: integer
+        minimum_job_points:
+          type: integer
+        minimum_purchase_amount:
+          type: integer
+          description: In naira.
+        minimum_withdrawal_points:
+          type: integer
+        platform_fee_percent:
+          type: integer
+          description: Taken from the points a customer buys (they receive the rest)
+            and from the points a provider is paid for a job.
+      required:
+      - minimum_job_points
+      - minimum_purchase_amount
+      - minimum_withdrawal_points
+      - naira_per_point
+      - platform_fee_percent
     CustomerJobList:
       type: object
-      description: |-
-        First uploaded request image. Needs the view to prefetch
-        job_request_images ordered by created_at (it does, see views).
+      description: Job card for a customer's job list.
       properties:
         id:
           type: string
@@ -4043,9 +4352,8 @@ components:
     CustomerProfile:
       type: object
       description: |-
-        Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
-        declare a write-only `current_password` field (and list it in Meta.fields).
-        Requires the current password whenever a bank field would really change.
+        The authenticated customer's profile. Changing bank details requires
+        `current_password`.
       properties:
         id:
           type: string
@@ -4134,11 +4442,13 @@ components:
     DeletionBlockerCodeEnum:
       enum:
       - active_jobs
-      - unpaid_withdrawals
+      - pending_withdrawal
+      - approved_withdrawal
       type: string
       description: |-
         * `active_jobs` - active_jobs
-        * `unpaid_withdrawals` - unpaid_withdrawals
+        * `pending_withdrawal` - pending_withdrawal
+        * `approved_withdrawal` - approved_withdrawal
     DeletionWallet:
       type: object
       properties:
@@ -4160,6 +4470,13 @@ components:
       - forfeited_points
       - locked_points
       - minimum_withdrawal_points
+    DetailResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
     DisputeDecisionEnum:
       enum:
       - release_points
@@ -4287,8 +4604,15 @@ components:
       - $ref: '#/components/schemas/ProviderBrowseJobDetail'
     JobDispute:
       type: object
+      description: |-
+        A dispute on a job. `decision` is null until an admin resolves it.
+        `provider_percentage` is set only for a `partial_pay` decision.
       properties:
         id:
+          type: string
+          format: uuid
+          readOnly: true
+        job_id:
           type: string
           format: uuid
           readOnly: true
@@ -4310,25 +4634,50 @@ components:
         provider_response:
           type: string
           readOnly: true
+        provider_responded_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
         admin_note:
           type: string
           readOnly: true
         decision:
           allOf:
           - $ref: '#/components/schemas/DisputeDecisionEnum'
+          nullable: true
+          readOnly: true
+        provider_percentage:
+          type: integer
+          readOnly: true
+          nullable: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
           readOnly: true
       required:
       - admin_note
+      - created_at
       - customer
       - customer_reason
       - decision
       - id
       - job
+      - job_id
+      - provider_percentage
+      - provider_responded_at
       - provider_response
+      - resolved_at
       - source
       - system_reason
     JobDisputeList:
       type: object
+      description: One row in the dispute list.
       properties:
         id:
           type: string
@@ -4353,11 +4702,10 @@ components:
           - $ref: '#/components/schemas/DisputeSourceEnum'
           readOnly: true
         decision:
+          allOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           nullable: true
           readOnly: true
-          oneOf:
-          - $ref: '#/components/schemas/DisputeDecisionEnum'
-          - $ref: '#/components/schemas/NullEnum'
         provider_percentage:
           type: integer
           readOnly: true
@@ -4423,6 +4771,7 @@ components:
       - state
     JobMyOffer:
       type: object
+      description: The provider's own offer on a job.
       properties:
         id:
           type: string
@@ -4513,6 +4862,10 @@ components:
           allOf:
           - $ref: '#/components/schemas/JobOfferStatusEnum'
           readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
         job:
           type: string
           readOnly: true
@@ -4524,6 +4877,7 @@ components:
           type: string
           readOnly: true
       required:
+      - created_at
       - id
       - job
       - job_id
@@ -4746,6 +5100,44 @@ components:
       - access
       - refresh
       - user
+    Logout:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+        all_devices:
+          type: boolean
+          default: false
+          description: True signs the user out everywhere, not only on this device.
+      required:
+      - refresh
+    MailboxKindEnum:
+      enum:
+      - job
+      - dispute
+      - withdrawal
+      - purchase
+      - verification
+      - account
+      - other
+      type: string
+      description: |-
+        * `job` - Job
+        * `dispute` - Dispute
+        * `withdrawal` - Withdrawal
+        * `purchase` - Purchase
+        * `verification` - Verification
+        * `account` - Account
+        * `other` - Other
+    MailboxMarkAllRead:
+      type: object
+      properties:
+        updated:
+          type: integer
+          description: How many messages were marked as read.
+      required:
+      - updated
     MailboxMessage:
       type: object
       properties:
@@ -4758,6 +5150,28 @@ components:
           maxLength: 255
         body:
           type: string
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/MailboxKindEnum'
+          readOnly: true
+          description: |-
+            What the message is about. Decides which screen the app opens: `job`, `dispute`, `withdrawal`, `purchase`, `verification`, `account` or `other`.
+
+            * `job` - Job
+            * `dispute` - Dispute
+            * `withdrawal` - Withdrawal
+            * `purchase` - Purchase
+            * `verification` - Verification
+            * `account` - Account
+            * `other` - Other
+        object_id:
+          type: string
+          readOnly: true
+          description: 'What to open, by kind. `job`: the job id (a provider opens
+            `/jobs/provider/my-jobs/{id}/` if they were accepted for it, otherwise
+            `/jobs/{id}/`; a cancelled job can return 404). `dispute`: the dispute
+            id. `withdrawal`: the withdrawal id. `purchase`: the payment reference.
+            Empty for `verification`, `account` and `other`.'
         is_read:
           type: boolean
           readOnly: true
@@ -4775,6 +5189,8 @@ components:
       - created_at
       - id
       - is_read
+      - kind
+      - object_id
       - read_at
       - subject
     MailboxMessageList:
@@ -4786,9 +5202,32 @@ components:
           readOnly: true
         subject:
           type: string
-          maxLength: 255
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/MailboxKindEnum'
+          readOnly: true
+          description: |-
+            What the message is about. Decides which screen the app opens: `job`, `dispute`, `withdrawal`, `purchase`, `verification`, `account` or `other`.
+
+            * `job` - Job
+            * `dispute` - Dispute
+            * `withdrawal` - Withdrawal
+            * `purchase` - Purchase
+            * `verification` - Verification
+            * `account` - Account
+            * `other` - Other
+        object_id:
+          type: string
+          readOnly: true
+          description: 'What to open, by kind. `job`: the job id (a provider opens
+            `/jobs/provider/my-jobs/{id}/` if they were accepted for it, otherwise
+            `/jobs/{id}/`; a cancelled job can return 404). `dispute`: the dispute
+            id. `withdrawal`: the withdrawal id. `purchase`: the payment reference.
+            Empty for `verification`, `account` and `other`.'
         is_read:
           type: boolean
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -4796,6 +5235,9 @@ components:
       required:
       - created_at
       - id
+      - is_read
+      - kind
+      - object_id
       - subject
     MailboxUnreadCount:
       type: object
@@ -4845,9 +5287,6 @@ components:
           pattern: (?:jpg|jpeg|png|webp)$
       required:
       - id
-    NullEnum:
-      enum:
-      - null
     PaginatedApprovedWithdrawalRequestList:
       type: object
       required:
@@ -5032,6 +5471,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProviderJobList'
+    PaginatedProviderOfferListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderOfferList'
     PaginatedProviderRatingList:
       type: object
       required:
@@ -5230,9 +5692,7 @@ components:
         admin_note:
           type: string
         decision:
-          oneOf:
-          - $ref: '#/components/schemas/DisputeDecisionEnum'
-          - $ref: '#/components/schemas/BlankEnum'
+          $ref: '#/components/schemas/DisputeDecisionEnum'
         provider_percentage:
           type: integer
           maximum: 99
@@ -5262,9 +5722,8 @@ components:
     PatchedCustomerProfile:
       type: object
       description: |-
-        Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
-        declare a write-only `current_password` field (and list it in Meta.fields).
-        Requires the current password whenever a bank field would really change.
+        The authenticated customer's profile. Changing bank details requires
+        `current_password`.
       properties:
         id:
           type: string
@@ -5393,9 +5852,9 @@ components:
     PatchedProviderProfile:
       type: object
       description: |-
-        Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
-        declare a write-only `current_password` field (and list it in Meta.fields).
-        Requires the current password whenever a bank field would really change.
+        The authenticated provider's profile. Changing bank details requires
+        `current_password`. `is_verified`, `average_rating`, `ratings_count`
+        and `completed_jobs` are read-only.
       properties:
         id:
           type: string
@@ -5712,10 +6171,6 @@ components:
           type: string
           format: uuid
           readOnly: true
-        wallet_email:
-          type: string
-          format: email
-          readOnly: true
         purchase_id:
           type: string
           format: uuid
@@ -5733,6 +6188,10 @@ components:
           format: uuid
           nullable: true
           readOnly: true
+        job_title:
+          type: string
+          readOnly: true
+          nullable: true
         withdrawal_request_id:
           type: string
           format: uuid
@@ -5749,11 +6208,11 @@ components:
       - created_at
       - id
       - job_id
+      - job_title
       - points
       - purchase_id
       - transaction_reference
       - transaction_type
-      - wallet_email
       - withdrawal_request_id
     PointsDetailResponse:
       type: object
@@ -5764,6 +6223,9 @@ components:
       - detail
     ProviderBrowseJobDetail:
       type: object
+      description: |-
+        Reduced job detail for a provider browsing: area-level locations, the
+        customer's first name and the provider's own offer (my_offer).
       properties:
         id:
           type: string
@@ -5832,9 +6294,7 @@ components:
       - title
     ProviderBrowseJobList:
       type: object
-      description: |-
-        First uploaded request image. Needs the view to prefetch
-        job_request_images ordered by created_at (it does, see views).
+      description: Job card for a provider browsing pending and open jobs.
       properties:
         id:
           type: string
@@ -5875,6 +6335,8 @@ components:
           type: string
           readOnly: true
         my_offer_status:
+          allOf:
+          - $ref: '#/components/schemas/JobOfferStatusEnum'
           readOnly: true
           nullable: true
           description: |-
@@ -5884,9 +6346,6 @@ components:
             * `accepted` - Accepted
             * `rejected` - Rejected
             * `withdrawn` - Withdrawn
-          oneOf:
-          - $ref: '#/components/schemas/JobOfferStatusEnum'
-          - $ref: '#/components/schemas/NullEnum'
       required:
       - category
       - created_at
@@ -5921,9 +6380,8 @@ components:
     ProviderJobDetail:
       type: object
       description: |-
-        The accepted provider sees the customer's full name and the full
-        addresses, same audience as JobRequestReadSerializer._can_see_full_details.
-        No offers list, no phone number.
+        Full detail of a job the provider was accepted for, including the
+        customer's full name and the full addresses.
       properties:
         id:
           type: string
@@ -6016,17 +6474,15 @@ components:
           readOnly: true
           nullable: true
         dispute_source:
-          readOnly: true
-          nullable: true
-          oneOf:
+          allOf:
           - $ref: '#/components/schemas/DisputeSourceEnum'
-          - $ref: '#/components/schemas/NullEnum'
+          readOnly: true
+          nullable: true
         dispute_decision:
+          allOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           nullable: true
           readOnly: true
-          oneOf:
-          - $ref: '#/components/schemas/DisputeDecisionEnum'
-          - $ref: '#/components/schemas/NullEnum'
       required:
       - auto_release_at
       - category
@@ -6052,9 +6508,7 @@ components:
       - title
     ProviderJobList:
       type: object
-      description: |-
-        First uploaded request image. Needs the view to prefetch
-        job_request_images ordered by created_at (it does, see views).
+      description: Job card for a job the provider was accepted for.
       properties:
         id:
           type: string
@@ -6135,17 +6589,15 @@ components:
           readOnly: true
           nullable: true
         dispute_source:
-          readOnly: true
-          nullable: true
-          oneOf:
+          allOf:
           - $ref: '#/components/schemas/DisputeSourceEnum'
-          - $ref: '#/components/schemas/NullEnum'
+          readOnly: true
+          nullable: true
         dispute_decision:
+          allOf:
+          - $ref: '#/components/schemas/DisputeDecisionEnum'
           nullable: true
           readOnly: true
-          oneOf:
-          - $ref: '#/components/schemas/DisputeDecisionEnum'
-          - $ref: '#/components/schemas/NullEnum'
       required:
       - auto_release_at
       - category
@@ -6167,12 +6619,72 @@ components:
       - status
       - thumbnail
       - title
+    ProviderOfferList:
+      type: object
+      description: One of the provider's own offers, with enough of the job to draw
+        a card.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/JobOfferStatusEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        job_id:
+          type: string
+          format: uuid
+          readOnly: true
+        job:
+          type: string
+          readOnly: true
+        job_status:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestStatusEnum'
+          readOnly: true
+        points_amount:
+          type: integer
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        primary_location:
+          allOf:
+          - $ref: '#/components/schemas/JobCardLocation'
+          readOnly: true
+        thumbnail:
+          allOf:
+          - $ref: '#/components/schemas/JobRequestImage'
+          nullable: true
+          readOnly: true
+        deadline:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - category
+      - created_at
+      - deadline
+      - id
+      - job
+      - job_id
+      - job_status
+      - points_amount
+      - primary_location
+      - status
+      - thumbnail
     ProviderProfile:
       type: object
       description: |-
-        Put this BEFORE serializers.ModelSerializer in the bases. The serializer must
-        declare a write-only `current_password` field (and list it in Meta.fields).
-        Requires the current password whenever a bank field would really change.
+        The authenticated provider's profile. Changing bank details requires
+        `current_password`. `is_verified`, `average_rating`, `ratings_count`
+        and `completed_jobs` are read-only.
       properties:
         id:
           type: string
@@ -6405,7 +6917,13 @@ components:
         confirm_password:
           type: string
           writeOnly: true
+        accept_terms:
+          type: boolean
+          writeOnly: true
+          description: 'Must be true: the user accepts the Terms of Service and the
+            Privacy Policy (links in GET /api/v1/config/).'
       required:
+      - accept_terms
       - confirm_password
       - email
       - first_name
@@ -6463,6 +6981,25 @@ components:
           format: uri
           nullable: true
           readOnly: true
+        provider_business_name:
+          type: string
+          readOnly: true
+          description: May be empty. Fall back to provider_name.
+        provider_average_rating:
+          type: number
+          format: double
+          maximum: 10
+          minimum: -10
+          exclusiveMaximum: true
+          exclusiveMinimum: true
+          readOnly: true
+          description: 0 to 5. A JSON number, not a string.
+        provider_ratings_count:
+          type: integer
+          readOnly: true
+        provider_is_verified:
+          type: boolean
+          readOnly: true
         category:
           allOf:
           - $ref: '#/components/schemas/InlineCategory'
@@ -6482,9 +7019,13 @@ components:
       - category
       - id
       - minimum_points
+      - provider_average_rating
+      - provider_business_name
       - provider_id
       - provider_image
+      - provider_is_verified
       - provider_name
+      - provider_ratings_count
       - title
     ServiceWrite:
       type: object
@@ -6507,26 +7048,6 @@ components:
       - category
       - minimum_points
       - title
-    TokenObtainPair:
-      type: object
-      properties:
-        email:
-          type: string
-          writeOnly: true
-        password:
-          type: string
-          writeOnly: true
-        access:
-          type: string
-          readOnly: true
-        refresh:
-          type: string
-          readOnly: true
-      required:
-      - access
-      - email
-      - password
-      - refresh
     TokenRefresh:
       type: object
       properties:
@@ -6571,6 +7092,9 @@ components:
           type: string
           format: email
           readOnly: true
+        email_verified:
+          type: boolean
+          readOnly: true
         phone_number:
           type: string
           readOnly: true
@@ -6590,8 +7114,17 @@ components:
         is_active:
           type: boolean
           readOnly: true
+        terms_version:
+          type: string
+          readOnly: true
+        terms_accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
       required:
       - email
+      - email_verified
       - first_name
       - id
       - is_active
@@ -6599,6 +7132,8 @@ components:
       - last_name
       - phone_number
       - role
+      - terms_accepted_at
+      - terms_version
     UserPointWallet:
       type: object
       properties:
@@ -6716,12 +7251,14 @@ components:
       - approved
       - rejected
       - paid
+      - cancelled
       type: string
       description: |-
         * `pending` - Pending
         * `approved` - Approved
         * `rejected` - Rejected
         * `paid` - Paid
+        * `cancelled` - Cancelled
     JobRequestImageUpload:
       type: object
       properties:
