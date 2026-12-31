@@ -240,8 +240,8 @@
 
 <h2>13. Contact</h2>
 <p>
-  {{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}.{% if
-  support_email %} Email:
+  {{ company_name }}{% if legal_address %}, {{ legal_address }}{% endif %}. {% if support_email %} Email:
   <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}
 </p>
+
 {% endblock %}

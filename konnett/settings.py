@@ -33,10 +33,13 @@ SECRET_KEY = os.environ.get("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "").split(",")
+def env_list(name):
+    return [v.strip() for v in os.environ.get(name, "").split(",") if v.strip()]
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
-BACKEND_URL = os.getenv("BACKEND_URL")
-EMAIL_LINK_BASE_URL = os.getenv("EMAIL_LINK_BASE_URL")
+BACKEND_URL = os.environ.get("BACKEND_URL", "").split(",")
+EMAIL_LINK_BASE_URL = os.environ.get("EMAIL_LINK_BASE_URL", "http://localhost:8000").strip().rstrip("/")
 
 
 # Application definition
@@ -277,7 +280,7 @@ REST_FRAMEWORK = {
         "job_images": "10/min",
         "job_completion": "10/min",
         "disputes": "10/min",
-        "withdrawals_create": "2/hour",
+        "withdrawals": "5/hour",
         "point_purchase": "2/min",
         "purchase_status": "30/min",
         "password_reset": "5/hour",
@@ -311,7 +314,6 @@ LEGAL_COMPANY_NAME = os.environ.get("LEGAL_COMPANY_NAME", "Konnett")
 LEGAL_ADDRESS = os.environ.get("LEGAL_ADDRESS", "")
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", DEFAULT_FROM_EMAIL)
 
-# TODO (Ask what bumping this means)
 # Bump this (use the date) whenever the terms or privacy policy change in a
 # way users must accept again. The effective date shown on the pages is
 # read from it, so keep it an ISO date: "2026-12-21".

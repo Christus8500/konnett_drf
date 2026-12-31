@@ -118,3 +118,9 @@ coverage.xml
 *.swo
 *.tmp
 *.bak
+
+# ======================================
+# Celery Beat
+# ======================================
+celerybeat-schedule*
+celerybeat.pid

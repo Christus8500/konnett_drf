@@ -246,8 +246,8 @@ class RegisterView(generics.CreateAPIView):
             {
                 "message": "Registration successful.",
                 "user": UserSerializer(user).data,
-                "refresh": str(refresh),
                 "access": str(refresh.access_token),
+                "refresh": str(refresh),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -380,8 +380,8 @@ class LoginView(APIView):
 
         return Response(
             {
-                "refresh": str(refresh),
                 "access": str(refresh.access_token),
+                "refresh": str(refresh),
                 "user": UserSerializer(user).data,
             },
             status=status.HTTP_200_OK,

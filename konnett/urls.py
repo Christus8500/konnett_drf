@@ -23,9 +23,12 @@ from django.views.generic import TemplateView
 from drf_spectacular.views import (
     SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView,
 )
-from rest_framework.permissions import IsAdminUser
+from rest_framework.permissions import AllowAny, IsAdminUser
 
 from apps.core.views import AppConfigView, LegalPageView
+
+
+schema_permissions = [AllowAny] if settings.DEBUG else [IsAdminUser]
 
 api_v1 = [
     path("accounts/", include("apps.accounts.urls")),
@@ -44,7 +47,7 @@ urlpatterns = [
     # Endpoint for API performance monitoring (Only accessible to admins, see settings)
     path("silk/", include("silk.urls", namespace="silk")),
     # API documentation(Admins only)
-    path("api/schema/", SpectacularAPIView.as_view(permission_classes=[IsAdminUser]), name="schema"),
+    path("api/schema/", SpectacularAPIView.as_view(permission_classes=schema_permissions), name="schema"),
     path("api/schema/swagger-ui/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/schema/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
     # Public web pages

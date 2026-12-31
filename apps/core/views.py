@@ -43,7 +43,7 @@ def _effective_date():
 
 def _absolute(name):
     # EMAIL_LINK_BASE_URL is the public https address of this server.
-    return settings.EMAIL_LINK_BASE_URL.rstrip("/") + reverse(name)
+    return settings.EMAIL_LINK_BASE_URL + reverse(name)
 
 
 def legal_context():
